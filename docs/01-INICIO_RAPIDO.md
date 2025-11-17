@@ -128,7 +128,7 @@ chrome.storage.local.clear()
 
 ## 📚 Siguiente Paso
 
-Lee la [documentación completa](./TAREA_PARA_ESTUDIANTE.md) para entender:
+Lee la [documentación completa](./05-TAREA_PARA_ESTUDIANTE.md) para entender:
 - Arquitectura detallada
 - Todos los métodos RPC implementados
 - Flujos completos de comunicación

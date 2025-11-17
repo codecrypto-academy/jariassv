@@ -1771,7 +1771,7 @@ test test test test test test test test test test test junk
 - ✅ Cuenta 0 pierde 1 ETH + gas
 - ✅ Cuenta 1 gana 1 ETH
 - ✅ TX hash mostrado
-- ✅ Hardhat muestra transacción
+- ✅ Anvil muestra transacción
 
 ---
 
@@ -2199,7 +2199,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 │                         │
 │  ┌─────────────────────┐│
 │  │ RED:                ││
-│  │ Hardhat (31337)     ││
+│  │ Anvil Local (31337) ││
 │  └─────────────────────┘│
 │                         │
 ├─────────────────────────┤

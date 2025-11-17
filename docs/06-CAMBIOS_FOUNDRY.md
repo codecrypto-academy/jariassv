@@ -63,14 +63,14 @@ ANVIL: {
 - ✅ Referencias a Hardhat cambiadas a Anvil/Foundry
 - ✅ Instrucciones actualizadas
 
-#### `docs/INICIO_RAPIDO.md`
+#### `docs/01-INICIO_RAPIDO.md`
 - ✅ Instrucciones de Anvil actualizadas
 - ✅ Referencias a Hardhat removidas
 
-#### `docs/FOUNDRY_SETUP.md`
+#### `docs/02-FOUNDRY_SETUP.md`
 - ✅ **NUEVO**: Documentación completa de Foundry
 
-#### `docs/TAREA_PARA_ESTUDIANTE.md`
+#### `docs/05-TAREA_PARA_ESTUDIANTE.md`
 - ✅ Referencias actualizadas
 - ✅ Comandos de Hardhat → Anvil
 
@@ -127,8 +127,8 @@ Para verificar que todo funciona:
 
 ## 📚 Referencias
 
-- [Foundry Setup](./FOUNDRY_SETUP.md) - Guía completa de instalación
-- [Inicio Rápido](./INICIO_RAPIDO.md) - Guía rápida de uso
+- [01. Inicio Rápido](./01-INICIO_RAPIDO.md) - Guía rápida de uso
+- [02. Configuración de Foundry](./02-FOUNDRY_SETUP.md) - Guía completa de instalación
 
 ---
 

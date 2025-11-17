@@ -49,9 +49,12 @@ Este documento describe la estructura completa del proyecto y la arquitectura ut
 │   └── deploy.sh                 # Script completo de deployment
 │
 ├── docs/                         # Documentación del proyecto
-│   ├── PLAN_DE_TRABAJO.md       # Plan detallado de desarrollo
-│   ├── TAREA_PARA_ESTUDIANTE.md # Especificaciones técnicas completas
-│   └── ESTRUCTURA_PROYECTO.md   # Este archivo
+│   ├── 01-INICIO_RAPIDO.md      # Guía rápida para comenzar
+│   ├── 02-FOUNDRY_SETUP.md      # Configuración de Foundry/Anvil
+│   ├── 03-ESTRUCTURA_PROYECTO.md # Este archivo
+│   ├── 04-PLAN_DE_TRABAJO.md    # Plan detallado de desarrollo
+│   ├── 05-TAREA_PARA_ESTUDIANTE.md # Especificaciones técnicas completas
+│   └── 06-CAMBIOS_FOUNDRY.md    # Historial de migración a Foundry
 │
 ├── public/                       # Archivos estáticos
 │   └── vite.svg                  # Icono temporal
@@ -352,8 +355,10 @@ El archivo `test.html` proporciona una aplicación standalone para probar:
 
 ## 📚 Recursos Adicionales
 
-- [Plan de Trabajo](./PLAN_DE_TRABAJO.md) - Fases de desarrollo
-- [Especificaciones Técnicas](./TAREA_PARA_ESTUDIANTE.md) - Documentación completa
+- [01. Inicio Rápido](./01-INICIO_RAPIDO.md) - Guía rápida
+- [02. Configuración de Foundry](./02-FOUNDRY_SETUP.md) - Setup de Anvil
+- [04. Plan de Trabajo](./04-PLAN_DE_TRABAJO.md) - Fases de desarrollo
+- [05. Especificaciones Técnicas](./05-TAREA_PARA_ESTUDIANTE.md) - Documentación completa
 - [README](../README.md) - Guía de uso
 
 ---

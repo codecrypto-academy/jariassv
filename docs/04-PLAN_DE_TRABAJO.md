@@ -240,7 +240,7 @@ git commit -m "feat: [Fase 4] Completado - Métodos RPC básicos funcionando"
 ### Criterios de Aceptación:
 - ✅ background.ts recibe mensajes del popup
 - ✅ wallet_deriveAccounts deriva 5 cuentas correctamente
-- ✅ eth_getBalance obtiene balances desde Hardhat
+- ✅ eth_getBalance obtiene balances desde Anvil
 - ✅ Storage guarda y recupera mnemonic correctamente
 
 ### Verificación:
@@ -503,7 +503,7 @@ git commit -m "feat: [Fase 8] Completado - Todas las 36 especificaciones impleme
 1. ✅ Crear test.html completo
 2. ✅ Probar todos los casos de uso del documento
 3. ✅ Verificar persistencia entre sesiones
-4. ✅ Probar con Hardhat local
+4. ✅ Probar con Anvil local
 5. ✅ Probar con Sepolia testnet
 6. ✅ Implementar manejo de errores robusto
 7. ✅ Agregar logs detallados en todos los componentes
@@ -530,7 +530,7 @@ git commit -m "feat: [Fase 9] Agregar logs detallados con colores en background 
 git commit -m "test: [Fase 9] Verificar persistencia de wallet entre sesiones"
 
 # Commit 7: Redes
-git commit -m "test: [Fase 9] Probar con Hardhat local y Sepolia testnet"
+git commit -m "test: [Fase 9] Probar con Anvil local y Sepolia testnet"
 
 # Commit 8: Bug fixes
 git commit -m "fix: [Fase 9] Corregir bugs encontrados durante testing"
@@ -543,11 +543,11 @@ git commit -m "feat: [Fase 9] Completado - Extensión completamente funcional y 
 - ✅ Todos los 11 casos de prueba pasan
 - ✅ No hay errores en consola
 - ✅ Persistencia funciona correctamente
-- ✅ Funciona con Hardhat y Sepolia
+- ✅ Funciona con Anvil y Sepolia
 
 ### Verificación:
 ```bash
-# Ejecutar todos los tests del documento TAREA_PARA_ESTUDIANTE.md
+# Ejecutar todos los tests del documento 05-TAREA_PARA_ESTUDIANTE.md
 # Verificar que todo funciona según especificación
 ```
 
@@ -665,7 +665,7 @@ Antes de considerar el proyecto completo, verificar:
 - [ ] README.md completo y actualizado
 - [ ] Código comentado apropiadamente
 - [ ] Commits bien organizados y descriptivos
-- [ ] Funciona con Hardhat local
+- [ ] Funciona con Anvil local
 - [ ] Funciona con Sepolia testnet
 - [ ] Extension cargable en Chrome sin errores
 

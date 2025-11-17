@@ -214,8 +214,12 @@ Abre `test.html` en tu navegador para probar todas las funcionalidades:
 
 ## 📚 Documentación
 
-- [Plan de Trabajo](./docs/PLAN_DE_TRABAJO.md) - Plan detallado de desarrollo
-- [Especificaciones Técnicas](./docs/TAREA_PARA_ESTUDIANTE.md) - Documentación completa del proyecto
+- [01. Inicio Rápido](./docs/01-INICIO_RAPIDO.md) - Guía rápida para comenzar
+- [02. Configuración de Foundry](./docs/02-FOUNDRY_SETUP.md) - Setup de Anvil/Foundry
+- [03. Estructura del Proyecto](./docs/03-ESTRUCTURA_PROYECTO.md) - Arquitectura y componentes
+- [04. Plan de Trabajo](./docs/04-PLAN_DE_TRABAJO.md) - Plan detallado de desarrollo
+- [05. Especificaciones Técnicas](./docs/05-TAREA_PARA_ESTUDIANTE.md) - Documentación completa del proyecto
+- [06. Cambios Foundry](./docs/06-CAMBIOS_FOUNDRY.md) - Historial de migración a Foundry
 
 ## 🔧 Estructura del Proyecto
 
