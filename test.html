@@ -6,23 +6,24 @@
   <title>SafeWallet - Test Interface</title>
   <style>
     :root {
-      --primary: #0073F5;
-      --primary-dark: #0059C2;
-      --secondary: #4F46E5;
-      --success: #10B981;
-      --error: #EF4444;
+      --primary: #6366F1;
+      --primary-dark: #4F46E5;
+      --primary-light: #818CF8;
+      --secondary: #8B5CF6;
+      --success: #22C55E;
+      --error: #F43F5E;
       --warning: #F59E0B;
-      --text-primary: #1F2937;
-      --text-secondary: #6B7280;
+      --text-primary: #0F172A;
+      --text-secondary: #64748B;
       --bg-primary: #FFFFFF;
-      --bg-secondary: #F9FAFB;
-      --bg-tertiary: #F3F4F6;
-      --border: #E5E7EB;
-      --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-      --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-      --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
-      --radius: 8px;
-      --radius-lg: 12px;
+      --bg-secondary: #F8FAFC;
+      --bg-tertiary: #F1F5F9;
+      --border: #E2E8F0;
+      --shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.1);
+      --shadow-lg: 0 10px 15px -3px rgba(15, 23, 42, 0.1);
+      --radius: 10px;
+      --radius-lg: 16px;
     }
 
     * {
@@ -33,7 +34,7 @@
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
       min-height: 100vh;
       padding: 40px 20px;
       color: var(--text-primary);
@@ -222,19 +223,24 @@
     }
 
     .btn:disabled {
-      opacity: 0.5;
+      opacity: 0.4;
       cursor: not-allowed;
+      background: var(--bg-tertiary) !important;
+      color: var(--text-secondary) !important;
+      transform: none !important;
+      box-shadow: none !important;
     }
 
     .btn-primary {
-      background: var(--primary);
+      background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
       color: white;
+      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
     }
 
     .btn-primary:hover:not(:disabled) {
-      background: var(--primary-dark);
-      transform: translateY(-1px);
-      box-shadow: var(--shadow-md);
+      background: linear-gradient(135deg, var(--primary-light) 0%, var(--primary) 100%);
+      transform: translateY(-2px);
+      box-shadow: 0 6px 16px rgba(99, 102, 241, 0.4);
     }
 
     .btn-secondary {
@@ -539,7 +545,7 @@
         </div>
         <div class="form-group">
           <label class="form-label">Message to Sign</label>
-          <input type="text" id="signMessage" class="form-input" placeholder="Enter your message here..." value="Alice" />
+          <input type="text" id="signMessage" class="form-input" placeholder="Enter your message here..." value="Mensaje de prueba para firmar" />
         </div>
         <button id="signBtn" class="btn btn-primary btn-full">
           <span>Sign Message</span>
@@ -636,7 +642,8 @@
     function showInfo(boxId, content, type = 'info') {
       const box = document.getElementById(boxId)
       if (box) {
-        box.textContent = content
+        // Reemplazar saltos de línea con <br> para HTML
+        box.innerHTML = content.replace(/\n/g, '<br>')
         box.classList.add('show')
       }
     }
@@ -646,9 +653,12 @@
       console.log('Verificando SafeWallet...', typeof window.safewallet)
       
       if (typeof window.safewallet !== 'undefined') {
-        updateStatus('SafeWallet detected and ready', 'success')
-        addToHistory('SafeWallet detected', 'success')
+        updateStatus('✅ SafeWallet detectada y lista para usar', 'success')
+        addToHistory('✅ SafeWallet detectada correctamente', 'success')
         console.log('SafeWallet detectado:', window.safewallet)
+        
+        // Inicializar UI con botones deshabilitados
+        updateUI()
         
         // Escuchar eventos
         try {
@@ -668,9 +678,12 @@
           console.error('Error configurando listeners:', error)
         }
       } else {
-        updateStatus('SafeWallet not detected. Please ensure the extension is loaded and active.', 'error')
-        addToHistory('SafeWallet not detected', 'error')
+        updateStatus('❌ SafeWallet no detectada. Verifica que la extensión esté cargada y activa.', 'error')
+        addToHistory('❌ SafeWallet no detectada', 'error')
         console.warn('SafeWallet no está disponible en window.safewallet')
+        
+        // Deshabilitar todos los botones si no hay wallet
+        updateUI()
       }
     }
     
@@ -684,20 +697,51 @@
       if (attempt < maxAttempts) {
         setTimeout(() => waitForSafeWallet(maxAttempts, attempt + 1), 500)
       } else {
-        updateStatus('SafeWallet not detected after multiple attempts. Please check the extension.', 'error')
-        addToHistory('SafeWallet not detected after wait timeout', 'error')
+        updateStatus('❌ SafeWallet no detectada después de varios intentos. Verifica la extensión.', 'error')
+        addToHistory('❌ SafeWallet no detectada después del timeout', 'error')
+        
+        // Deshabilitar todos los botones
+        updateUI()
       }
     }
 
-    // Actualizar UI
+    // Actualizar UI y habilitar/deshabilitar botones
     function updateUI() {
+      const isConnected = !!currentAccount
+      
+      // Actualizar información de conexión
       if (currentAccount) {
-        showInfo('connectionInfo', `Connected: ${currentAccount}`)
+        showInfo('connectionInfo', `✅ Conectado: ${currentAccount}`)
+      } else {
+        const connectionBox = document.getElementById('connectionInfo')
+        if (connectionBox) {
+          connectionBox.classList.remove('show')
+        }
       }
+      
+      // Actualizar información de red
       if (currentChainId) {
         const chainId = parseInt(currentChainId, 16)
-        showInfo('chainInfo', `Chain ID: ${chainId} (0x${chainId.toString(16)})`)
+        const networkName = chainId === 31337 ? 'Anvil Local' : chainId === 11155111 ? 'Sepolia Testnet' : `Chain ${chainId}`
+        showInfo('chainInfo', `🌐 Red: ${networkName} (${chainId})`)
       }
+      
+      // Habilitar/deshabilitar botones según conexión
+      const buttonsToDisable = [
+        'getBalanceBtn',
+        'getChainIdBtn',
+        'sendTxBtn',
+        'signBtn',
+        'switchToAnvilBtn',
+        'switchToSepoliaBtn'
+      ]
+      
+      buttonsToDisable.forEach(btnId => {
+        const btn = document.getElementById(btnId)
+        if (btn) {
+          btn.disabled = !isConnected
+        }
+      })
     }
 
     // Conectar wallet
@@ -720,72 +764,135 @@
         
         if (accounts && accounts.length > 0) {
           currentAccount = accounts[0]
-          addToHistory(`Connected: ${currentAccount.slice(0, 10)}...`, 'success')
-          updateStatus('Wallet connected successfully', 'success')
+          addToHistory(`✅ Wallet conectada: ${currentAccount.slice(0, 10)}...${currentAccount.slice(-8)}`, 'success')
+          updateStatus(`✅ Wallet conectada exitosamente - ${currentAccount.slice(0, 6)}...${currentAccount.slice(-4)}`, 'success')
+          
+          // Obtener chainId automáticamente
+          try {
+            currentChainId = await window.safewallet.request({ method: 'eth_chainId' })
+          } catch (e) {
+            console.warn('No se pudo obtener chainId:', e)
+          }
+          
+          // Obtener balance automáticamente
+          try {
+            const balanceHex = await window.safewallet.request({
+              method: 'eth_getBalance',
+              params: [currentAccount, 'latest']
+            })
+            const balance = Number(BigInt(balanceHex)) / 1e18
+            showInfo('accountInfo', `💰 Balance: ${balance.toFixed(4)} ETH`)
+          } catch (e) {
+            console.warn('No se pudo obtener balance:', e)
+          }
+          
           updateUI()
         } else {
-          addToHistory('Error: No accounts received', 'error')
+          addToHistory('❌ Error: No se recibieron cuentas de la wallet', 'error')
+          updateStatus('❌ Error: No se recibieron cuentas', 'error')
         }
         
         btn.disabled = false
         btn.innerHTML = '<span>Connect Wallet</span>'
       } catch (error) {
-        addToHistory(`Connection error: ${error.message}`, 'error')
+        const errorMsg = error.message || 'Error desconocido'
+        let userMessage = '❌ Error al conectar la wallet'
+        
+        if (errorMsg.includes('rejected') || errorMsg.includes('denied')) {
+          userMessage = '❌ Conexión rechazada por el usuario'
+        } else if (errorMsg.includes('not found') || errorMsg.includes('not available')) {
+          userMessage = '❌ SafeWallet no está disponible. Verifica que la extensión esté activa.'
+        } else {
+          userMessage = `❌ Error: ${errorMsg}`
+        }
+        
+        addToHistory(userMessage, 'error')
+        updateStatus(userMessage, 'error')
         console.error('Error de conexión:', error)
         document.getElementById('connectBtn').disabled = false
         document.getElementById('connectBtn').innerHTML = '<span>Connect Wallet</span>'
       }
     })
 
-    // Obtener balance
-    document.getElementById('getBalanceBtn').addEventListener('click', async () => {
-      if (!currentAccount) {
-        addToHistory('Please connect wallet first', 'error')
-        return
-      }
+    // Función para obtener y mostrar balance
+    async function updateBalance() {
+      if (!currentAccount || typeof window.safewallet === 'undefined') return null
+      
       try {
-        const btn = document.getElementById('getBalanceBtn')
-        btn.disabled = true
-        
         const balanceHex = await window.safewallet.request({
           method: 'eth_getBalance',
           params: [currentAccount, 'latest']
         })
         const balance = Number(BigInt(balanceHex)) / 1e18
-        showInfo('accountInfo', `Balance: ${balance.toFixed(4)} ETH`)
-        addToHistory(`Balance: ${balance.toFixed(4)} ETH`, 'success')
+        showInfo('accountInfo', `💰 Balance: ${balance.toFixed(4)} ETH`)
+        return balance
+      } catch (error) {
+        console.error('Error obteniendo balance:', error)
+        return null
+      }
+    }
+
+    // Obtener balance
+    document.getElementById('getBalanceBtn').addEventListener('click', async () => {
+      if (!currentAccount) {
+        addToHistory('⚠️ Por favor conecta la wallet primero', 'error')
+        updateStatus('⚠️ Conecta la wallet para ver el balance', 'error')
+        return
+      }
+      try {
+        const btn = document.getElementById('getBalanceBtn')
+        btn.disabled = true
+        btn.innerHTML = '<span>Obteniendo...</span>'
+        
+        const balance = await updateBalance()
+        if (balance !== null) {
+          addToHistory(`💰 Balance actualizado: ${balance.toFixed(4)} ETH`, 'success')
+        } else {
+          addToHistory('❌ Error al obtener el balance', 'error')
+        }
         
         btn.disabled = false
+        btn.innerHTML = '<span>Balance</span>'
       } catch (error) {
-        addToHistory(`Balance error: ${error.message}`, 'error')
+        addToHistory(`❌ Error: ${error.message || 'No se pudo obtener el balance'}`, 'error')
         document.getElementById('getBalanceBtn').disabled = false
+        document.getElementById('getBalanceBtn').innerHTML = '<span>Balance</span>'
       }
     })
 
     // Obtener chain ID
     document.getElementById('getChainIdBtn').addEventListener('click', async () => {
+      if (!currentAccount) {
+        addToHistory('⚠️ Por favor conecta la wallet primero', 'error')
+        return
+      }
       try {
         const btn = document.getElementById('getChainIdBtn')
         btn.disabled = true
+        btn.innerHTML = '<span>Obteniendo...</span>'
         
         currentChainId = await window.safewallet.request({
           method: 'eth_chainId'
         })
         updateUI()
         const chainId = parseInt(currentChainId, 16)
-        addToHistory(`Chain ID: ${chainId}`, 'success')
+        const networkName = chainId === 31337 ? 'Anvil Local' : chainId === 11155111 ? 'Sepolia Testnet' : `Chain ${chainId}`
+        addToHistory(`🌐 Red actual: ${networkName} (${chainId})`, 'success')
         
         btn.disabled = false
+        btn.innerHTML = '<span>Chain ID</span>'
       } catch (error) {
-        addToHistory(`Chain ID error: ${error.message}`, 'error')
+        addToHistory(`❌ Error: ${error.message || 'No se pudo obtener la red'}`, 'error')
         document.getElementById('getChainIdBtn').disabled = false
+        document.getElementById('getChainIdBtn').innerHTML = '<span>Chain ID</span>'
       }
     })
 
     // Enviar transacción
     document.getElementById('sendTxBtn').addEventListener('click', async () => {
       if (!currentAccount) {
-        addToHistory('Please connect wallet first', 'error')
+        addToHistory('⚠️ Por favor conecta la wallet primero', 'error')
+        updateStatus('⚠️ Conecta la wallet para enviar transacciones', 'error')
         return
       }
       try {
@@ -793,14 +900,31 @@
         const value = document.getElementById('txValue').value.trim()
         
         if (!to || !value) {
-          addToHistory('Please fill all fields', 'error')
+          addToHistory('⚠️ Por favor completa todos los campos', 'error')
+          updateStatus('⚠️ Completa la dirección y el monto', 'error')
+          return
+        }
+        
+        if (!to.startsWith('0x') || to.length !== 42) {
+          addToHistory('❌ Dirección inválida. Debe comenzar con 0x y tener 42 caracteres', 'error')
+          updateStatus('❌ Dirección de destino inválida', 'error')
+          return
+        }
+        
+        const valueNum = parseFloat(value)
+        if (isNaN(valueNum) || valueNum <= 0) {
+          addToHistory('❌ Monto inválido. Debe ser un número mayor a 0', 'error')
+          updateStatus('❌ Monto inválido', 'error')
           return
         }
 
-        const valueHex = '0x' + BigInt(Math.floor(parseFloat(value) * 1e18)).toString(16)
+        const valueHex = '0x' + BigInt(Math.floor(valueNum * 1e18)).toString(16)
         const btn = document.getElementById('sendTxBtn')
         btn.disabled = true
-        btn.innerHTML = '<span>Sending...</span>'
+        btn.innerHTML = '<span>⏳ Enviando...</span>'
+        
+        addToHistory(`📤 Enviando ${value} ETH a ${to.slice(0, 6)}...${to.slice(-4)}...`, 'info')
+        updateStatus('⏳ Esperando confirmación en la wallet...', 'info')
         
         const txHash = await window.safewallet.request({
           method: 'eth_sendTransaction',
@@ -812,13 +936,35 @@
           }]
         })
         
-        showInfo('txResult', `Transaction sent: ${txHash}`)
-        addToHistory(`TX sent: ${txHash.slice(0, 20)}...`, 'success')
+        showInfo('txResult', `✅ Transacción enviada exitosamente!\n\nHash: ${txHash}\n\nPuedes verificar el estado en un explorador de bloques.`)
+        addToHistory(`✅ Transacción enviada: ${txHash.slice(0, 10)}...${txHash.slice(-8)}`, 'success')
+        updateStatus(`✅ Transacción enviada exitosamente - ${txHash.slice(0, 8)}...${txHash.slice(-6)}`, 'success')
+        
+        // Actualizar balance automáticamente después de 2 segundos
+        setTimeout(async () => {
+          addToHistory('🔄 Actualizando balance...', 'info')
+          await updateBalance()
+          addToHistory('✅ Balance actualizado', 'success')
+        }, 2000)
         
         btn.disabled = false
         btn.innerHTML = '<span>Send Transaction</span>'
       } catch (error) {
-        addToHistory(`Transaction error: ${error.message}`, 'error')
+        const errorMsg = error.message || 'Error desconocido'
+        let userMessage = '❌ Error al enviar la transacción'
+        
+        if (errorMsg.includes('rejected') || errorMsg.includes('denied') || errorMsg.includes('User rejected')) {
+          userMessage = '❌ Transacción rechazada por el usuario'
+        } else if (errorMsg.includes('insufficient funds') || errorMsg.includes('balance')) {
+          userMessage = '❌ Fondos insuficientes para completar la transacción'
+        } else if (errorMsg.includes('network') || errorMsg.includes('connection')) {
+          userMessage = '❌ Error de conexión con la red. Verifica que Anvil esté corriendo.'
+        } else {
+          userMessage = `❌ Error: ${errorMsg}`
+        }
+        
+        addToHistory(userMessage, 'error')
+        updateStatus(userMessage, 'error')
         document.getElementById('sendTxBtn').disabled = false
         document.getElementById('sendTxBtn').innerHTML = '<span>Send Transaction</span>'
       }
@@ -827,20 +973,25 @@
     // Firmar mensaje EIP-712
     document.getElementById('signBtn').addEventListener('click', async () => {
       if (!currentAccount) {
-        addToHistory('Please connect wallet first', 'error')
+        addToHistory('⚠️ Por favor conecta la wallet primero', 'error')
+        updateStatus('⚠️ Conecta la wallet para firmar mensajes', 'error')
         return
       }
       try {
         const messageText = document.getElementById('signMessage').value.trim()
         
         if (!messageText) {
-          addToHistory('Please enter a message to sign', 'error')
+          addToHistory('⚠️ Por favor ingresa un mensaje para firmar', 'error')
+          updateStatus('⚠️ Ingresa un mensaje', 'error')
           return
         }
         
         const btn = document.getElementById('signBtn')
         btn.disabled = true
-        btn.innerHTML = '<span>Signing...</span>'
+        btn.innerHTML = '<span>✍️ Firmando...</span>'
+        
+        addToHistory(`✍️ Firmando mensaje: "${messageText.substring(0, 30)}${messageText.length > 30 ? '...' : ''}"...`, 'info')
+        updateStatus('⏳ Esperando confirmación en la wallet...', 'info')
         
         const typedData = {
           types: {
@@ -872,13 +1023,24 @@
           params: [currentAccount, JSON.stringify(typedData)]
         })
         
-        showInfo('signResult', `Signature: ${signature}`)
-        addToHistory(`Message signed: ${signature.slice(0, 20)}...`, 'success')
+        showInfo('signResult', `✅ Mensaje firmado exitosamente!\n\nFirma: ${signature}\n\nEsta firma puede ser verificada usando EIP-712.`)
+        addToHistory(`✅ Mensaje firmado: ${signature.slice(0, 10)}...${signature.slice(-8)}`, 'success')
+        updateStatus('✅ Mensaje firmado exitosamente', 'success')
         
         btn.disabled = false
         btn.innerHTML = '<span>Sign Message</span>'
       } catch (error) {
-        addToHistory(`Sign error: ${error.message}`, 'error')
+        const errorMsg = error.message || 'Error desconocido'
+        let userMessage = '❌ Error al firmar el mensaje'
+        
+        if (errorMsg.includes('rejected') || errorMsg.includes('denied') || errorMsg.includes('User rejected')) {
+          userMessage = '❌ Firma rechazada por el usuario'
+        } else {
+          userMessage = `❌ Error: ${errorMsg}`
+        }
+        
+        addToHistory(userMessage, 'error')
+        updateStatus(userMessage, 'error')
         document.getElementById('signBtn').disabled = false
         document.getElementById('signBtn').innerHTML = '<span>Sign Message</span>'
       }
@@ -886,42 +1048,87 @@
 
     // Cambiar a Anvil
     document.getElementById('switchToAnvilBtn').addEventListener('click', async () => {
+      if (!currentAccount) {
+        addToHistory('⚠️ Por favor conecta la wallet primero', 'error')
+        return
+      }
       try {
         const btn = document.getElementById('switchToAnvilBtn')
         btn.disabled = true
+        btn.innerHTML = '<span>🔄 Cambiando...</span>'
+        
+        addToHistory('🔄 Cambiando a Anvil Local...', 'info')
+        updateStatus('⏳ Cambiando de red...', 'info')
         
         await window.safewallet.request({
           method: 'wallet_switchEthereumChain',
           params: [{ chainId: '0x7a69' }]
         })
-        addToHistory('Switched to Anvil Local', 'success')
+        addToHistory('✅ Cambiado a Anvil Local (31337)', 'success')
+        updateStatus('✅ Red cambiada a Anvil Local', 'success')
         
         btn.disabled = false
+        btn.innerHTML = '<span>Anvil</span>'
       } catch (error) {
-        addToHistory(`Network switch error: ${error.message}`, 'error')
+        const errorMsg = error.message || 'Error desconocido'
+        let userMessage = '❌ Error al cambiar de red'
+        
+        if (errorMsg.includes('rejected') || errorMsg.includes('denied')) {
+          userMessage = '❌ Cambio de red rechazado por el usuario'
+        } else {
+          userMessage = `❌ Error: ${errorMsg}`
+        }
+        
+        addToHistory(userMessage, 'error')
+        updateStatus(userMessage, 'error')
         document.getElementById('switchToAnvilBtn').disabled = false
+        document.getElementById('switchToAnvilBtn').innerHTML = '<span>Anvil</span>'
       }
     })
 
     // Cambiar a Sepolia
     document.getElementById('switchToSepoliaBtn').addEventListener('click', async () => {
+      if (!currentAccount) {
+        addToHistory('⚠️ Por favor conecta la wallet primero', 'error')
+        return
+      }
       try {
         const btn = document.getElementById('switchToSepoliaBtn')
         btn.disabled = true
+        btn.innerHTML = '<span>🔄 Cambiando...</span>'
+        
+        addToHistory('🔄 Cambiando a Sepolia Testnet...', 'info')
+        updateStatus('⏳ Cambiando de red...', 'info')
         
         await window.safewallet.request({
           method: 'wallet_switchEthereumChain',
           params: [{ chainId: '0xaa36a7' }]
         })
-        addToHistory('Switched to Sepolia Testnet', 'success')
+        addToHistory('✅ Cambiado a Sepolia Testnet (11155111)', 'success')
+        updateStatus('✅ Red cambiada a Sepolia Testnet', 'success')
         
         btn.disabled = false
+        btn.innerHTML = '<span>Sepolia</span>'
       } catch (error) {
-        addToHistory(`Network switch error: ${error.message}`, 'error')
+        const errorMsg = error.message || 'Error desconocido'
+        let userMessage = '❌ Error al cambiar de red'
+        
+        if (errorMsg.includes('rejected') || errorMsg.includes('denied')) {
+          userMessage = '❌ Cambio de red rechazado por el usuario'
+        } else {
+          userMessage = `❌ Error: ${errorMsg}`
+        }
+        
+        addToHistory(userMessage, 'error')
+        updateStatus(userMessage, 'error')
         document.getElementById('switchToSepoliaBtn').disabled = false
+        document.getElementById('switchToSepoliaBtn').innerHTML = '<span>Sepolia</span>'
       }
     })
 
+    // Inicializar UI con botones deshabilitados
+    updateUI()
+    
     // Inicializar
     waitForSafeWallet()
     
