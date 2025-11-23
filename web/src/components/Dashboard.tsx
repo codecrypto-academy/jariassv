@@ -1,0 +1,282 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { ethers } from 'ethers';
+import { getEURContract, getEURxSuperToken, getSuperfluidFramework } from '@/lib/superfluid';
+import { CONTRACT_ADDRESSES, NETWORK_CONFIG } from '@/config/web3';
+import type { ContractInfo } from '@/types/contracts';
+
+export default function Dashboard() {
+  const [contractInfo, setContractInfo] = useState<ContractInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [account, setAccount] = useState<string | null>(null);
+
+  useEffect(() => {
+    loadContractInfo();
+  }, []);
+
+  const loadContractInfo = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      // Conectar al provider
+      let provider: ethers.providers.Provider;
+      if (typeof window.ethereum !== 'undefined') {
+        provider = new ethers.providers.Web3Provider(window.ethereum);
+        const accounts = await (provider as ethers.providers.Web3Provider).listAccounts();
+        if (accounts.length > 0) {
+          setAccount(accounts[0]);
+        }
+      } else {
+        provider = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
+        const accounts = await provider.listAccounts();
+        if (accounts.length > 0) {
+          setAccount(accounts[0]);
+        }
+      }
+
+      // Obtener información del contrato EUR
+      if (!CONTRACT_ADDRESSES.EUR) {
+        throw new Error('EUR contract address not configured');
+      }
+
+      const EUR = getEURContract(provider);
+      const [name, symbol, decimals, totalSupply] = await Promise.all([
+        EUR.name(),
+        EUR.symbol(),
+        EUR.decimals(),
+        EUR.totalSupply(),
+      ]);
+
+      let balance = '0';
+      if (account) {
+        balance = ethers.utils.formatEther(await EUR.balanceOf(account));
+      }
+
+      // Obtener información del Super Token EURx
+      let EURxInfo = {
+        address: CONTRACT_ADDRESSES.EURx || 'Not deployed',
+        name: 'Super Euro',
+        symbol: 'EURx',
+        decimals: 18,
+        balance: '0',
+      };
+
+      if (CONTRACT_ADDRESSES.EURx) {
+        try {
+          const EURx = await getEURxSuperToken(provider);
+          EURxInfo.address = EURx.address;
+          EURxInfo.name = await EURx.name();
+          EURxInfo.symbol = await EURx.symbol();
+          EURxInfo.decimals = await EURx.decimals();
+
+          if (account) {
+            const EURxBalance = await EURx.balanceOf({
+              account: account,
+              providerOrSigner: provider,
+            });
+            EURxInfo.balance = ethers.utils.formatEther(EURxBalance);
+          }
+        } catch (err) {
+          console.warn('EURx not available:', err);
+        }
+      }
+
+      setContractInfo({
+        EUR: {
+          address: CONTRACT_ADDRESSES.EUR,
+          name,
+          symbol,
+          decimals,
+          totalSupply: ethers.utils.formatEther(totalSupply),
+          balance,
+        },
+        EURx: EURxInfo,
+      });
+    } catch (err: any) {
+      console.error('Error loading contract info:', err);
+      setError(err.message || 'Failed to load contract information');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text);
+    // Aquí podrías agregar una notificación toast
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+        <p className="text-red-800">Error: {error}</p>
+        <button
+          onClick={loadContractInfo}
+          className="mt-2 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  if (!contractInfo) {
+    return null;
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-3xl font-bold text-gray-800">Dashboard</h1>
+        <button
+          onClick={loadContractInfo}
+          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+        >
+          Refresh
+        </button>
+      </div>
+
+      {/* Contract Information Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* EUR Token Card */}
+        <div className="bg-white rounded-lg shadow-md p-6 border border-gray-200">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-xl font-semibold text-gray-800">EUR Token</h2>
+            <span className="px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium">
+              Active
+            </span>
+          </div>
+          
+          <div className="space-y-3">
+            <div>
+              <label className="text-sm text-gray-600">Name</label>
+              <p className="text-lg font-medium text-gray-800">{contractInfo.EUR.name}</p>
+            </div>
+            
+            <div>
+              <label className="text-sm text-gray-600">Symbol</label>
+              <p className="text-lg font-medium text-gray-800">{contractInfo.EUR.symbol}</p>
+            </div>
+            
+            <div>
+              <label className="text-sm text-gray-600">Total Supply</label>
+              <p className="text-lg font-medium text-gray-800">
+                {parseFloat(contractInfo.EUR.totalSupply).toLocaleString()} {contractInfo.EUR.symbol}
+              </p>
+            </div>
+            
+            <div>
+              <label className="text-sm text-gray-600">Your Balance</label>
+              <p className="text-lg font-medium text-gray-800">
+                {parseFloat(contractInfo.EUR.balance).toFixed(4)} {contractInfo.EUR.symbol}
+              </p>
+            </div>
+            
+            <div>
+              <label className="text-sm text-gray-600">Contract Address</label>
+              <div className="flex items-center space-x-2">
+                <p className="text-sm font-mono text-gray-600 break-all">
+                  {contractInfo.EUR.address}
+                </p>
+                <button
+                  onClick={() => copyToClipboard(contractInfo.EUR.address)}
+                  className="text-blue-600 hover:text-blue-800"
+                  title="Copy address"
+                >
+                  📋
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* EURx Super Token Card */}
+        <div className="bg-white rounded-lg shadow-md p-6 border border-gray-200">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-xl font-semibold text-gray-800">EURx Super Token</h2>
+            <span className={`px-3 py-1 rounded-full text-sm font-medium ${
+              contractInfo.EURx.address !== 'Not deployed'
+                ? 'bg-green-100 text-green-800'
+                : 'bg-yellow-100 text-yellow-800'
+            }`}>
+              {contractInfo.EURx.address !== 'Not deployed' ? 'Active' : 'Not Deployed'}
+            </span>
+          </div>
+          
+          <div className="space-y-3">
+            <div>
+              <label className="text-sm text-gray-600">Name</label>
+              <p className="text-lg font-medium text-gray-800">{contractInfo.EURx.name}</p>
+            </div>
+            
+            <div>
+              <label className="text-sm text-gray-600">Symbol</label>
+              <p className="text-lg font-medium text-gray-800">{contractInfo.EURx.symbol}</p>
+            </div>
+            
+            <div>
+              <label className="text-sm text-gray-600">Your Balance</label>
+              <p className="text-lg font-medium text-gray-800">
+                {parseFloat(contractInfo.EURx.balance).toFixed(4)} {contractInfo.EURx.symbol}
+              </p>
+            </div>
+            
+            <div>
+              <label className="text-sm text-gray-600">Contract Address</label>
+              <div className="flex items-center space-x-2">
+                <p className="text-sm font-mono text-gray-600 break-all">
+                  {contractInfo.EURx.address}
+                </p>
+                {contractInfo.EURx.address !== 'Not deployed' && (
+                  <button
+                    onClick={() => copyToClipboard(contractInfo.EURx.address)}
+                    className="text-blue-600 hover:text-blue-800"
+                    title="Copy address"
+                  >
+                    📋
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Network Information */}
+      <div className="bg-white rounded-lg shadow-md p-6 border border-gray-200">
+        <h2 className="text-xl font-semibold text-gray-800 mb-4">Network Information</h2>
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="text-sm text-gray-600">Network</label>
+            <p className="text-lg font-medium text-gray-800">{NETWORK_CONFIG.networkName}</p>
+          </div>
+          <div>
+            <label className="text-sm text-gray-600">Chain ID</label>
+            <p className="text-lg font-medium text-gray-800">{NETWORK_CONFIG.chainId}</p>
+          </div>
+          <div>
+            <label className="text-sm text-gray-600">RPC URL</label>
+            <p className="text-sm font-mono text-gray-600 break-all">{NETWORK_CONFIG.rpcUrl}</p>
+          </div>
+          {account && (
+            <div>
+              <label className="text-sm text-gray-600">Connected Account</label>
+              <p className="text-sm font-mono text-gray-600 break-all">{account}</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
