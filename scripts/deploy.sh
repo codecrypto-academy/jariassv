@@ -90,13 +90,14 @@ start_anvil() {
 
 # Función para desplegar el contrato
 deploy_contract() {
-    log_info "Desplegando contrato EUR..."
+    # TODOS los logs deben ir a stderr (>&2) para que no se capturen cuando se hace EUR_ADDRESS=$(deploy_contract)
+    log_info "Desplegando contrato EUR..." >&2
     
     cd "$SC_DIR"
     
     # Verificar que Foundry esté instalado
     if ! command -v forge &> /dev/null; then
-        log_error "Foundry no está instalado. Por favor instálalo primero."
+        log_error "Foundry no está instalado. Por favor instálalo primero." >&2
         exit 1
     fi
     
@@ -104,7 +105,7 @@ deploy_contract() {
     export PRIVATE_KEY
     
     # Desplegar el contrato
-    log_info "Ejecutando script de deployment..."
+    log_info "Ejecutando script de deployment..." >&2
     
     # Guardar output en archivo temporal para mejor parsing
     TEMP_OUTPUT=$(mktemp)
@@ -119,7 +120,7 @@ deploy_contract() {
     # Mostrar output relevante (sin todo el verbose) - redirigir a stderr para que no se mezcle
     log_info "Resultado del deployment:" >&2
     grep -E "(Euro token deployed|Deployer|Total supply)" "$TEMP_OUTPUT" 2>/dev/null | while IFS= read -r line; do
-        echo "   $line" >&2
+        printf "   %s\n" "$line" >&2
     done || true
     
     # Extraer la dirección del contrato del output
@@ -138,13 +139,14 @@ deploy_contract() {
     rm -f "$TEMP_OUTPUT"
     
     if [ -z "$EUR_ADDRESS" ]; then
-        log_error "No se pudo extraer la dirección del contrato EUR"
-        log_error "Revisa el output del deployment arriba"
+        log_error "No se pudo extraer la dirección del contrato EUR" >&2
+        log_error "Revisa el output del deployment arriba" >&2
         exit 1
     fi
     
-    log_success "Contrato EUR desplegado en: $EUR_ADDRESS"
-    echo "$EUR_ADDRESS"
+    log_success "Contrato EUR desplegado en: $EUR_ADDRESS" >&2
+    # SOLO imprimir la dirección a stdout (sin ningún log)
+    printf "%s\n" "$EUR_ADDRESS"
 }
 
 # Función para crear/actualizar archivo .env
