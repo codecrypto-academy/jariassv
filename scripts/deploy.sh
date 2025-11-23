@@ -1,0 +1,294 @@
+#!/bin/bash
+
+# Script de deployment completo para Superfluid EUR Streaming
+# Este script:
+# 1. Valida/reinicia Anvil
+# 2. Despliega el contrato EUR
+# 3. Configura variables de entorno
+# 4. Inicia el proyecto web
+
+set -e  # Salir si hay algún error
+
+# Colores para output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m' # No Color
+
+# Configuración
+ANVIL_PORT=8545
+ANVIL_CHAIN_ID=31337
+ANVIL_FORK_URL="${ANVIL_FORK_URL:-https://eth-mainnet.g.alchemy.com/v2/YOUR_KEY}"
+PRIVATE_KEY="${PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80}"
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SC_DIR="$PROJECT_ROOT/sc"
+WEB_DIR="$PROJECT_ROOT/web"
+ENV_FILE="$WEB_DIR/.env.local"
+
+# Funciones de utilidad
+log_info() {
+    echo -e "${BLUE}[INFO]${NC} $1"
+}
+
+log_success() {
+    echo -e "${GREEN}[SUCCESS]${NC} $1"
+}
+
+log_warning() {
+    echo -e "${YELLOW}[WARNING]${NC} $1"
+}
+
+log_error() {
+    echo -e "${RED}[ERROR]${NC} $1"
+}
+
+# Función para verificar si Anvil está corriendo
+check_anvil() {
+    if lsof -Pi :$ANVIL_PORT -sTCP:LISTEN -t >/dev/null 2>&1 ; then
+        log_info "Anvil está corriendo en el puerto $ANVIL_PORT"
+        return 0
+    else
+        log_warning "Anvil no está corriendo en el puerto $ANVIL_PORT"
+        return 1
+    fi
+}
+
+# Función para iniciar Anvil
+start_anvil() {
+    log_info "Iniciando Anvil..."
+    
+    # Matar cualquier proceso de Anvil existente
+    pkill -f "anvil.*$ANVIL_PORT" 2>/dev/null || true
+    sleep 2
+    
+    # Iniciar Anvil en background
+    if [ -n "$ANVIL_FORK_URL" ] && [ "$ANVIL_FORK_URL" != "https://eth-mainnet.g.alchemy.com/v2/YOUR_KEY" ]; then
+        log_info "Iniciando Anvil con fork de mainnet..."
+        anvil --chain-id $ANVIL_CHAIN_ID --fork-url "$ANVIL_FORK_URL" > /tmp/anvil.log 2>&1 &
+    else
+        log_warning "ANVIL_FORK_URL no configurado, iniciando Anvil sin fork..."
+        anvil --chain-id $ANVIL_CHAIN_ID > /tmp/anvil.log 2>&1 &
+    fi
+    
+    ANVIL_PID=$!
+    log_info "Anvil iniciado con PID: $ANVIL_PID"
+    
+    # Esperar a que Anvil esté listo
+    log_info "Esperando a que Anvil esté listo..."
+    for i in {1..30}; do
+        if check_anvil; then
+            log_success "Anvil está listo"
+            return 0
+        fi
+        sleep 1
+    done
+    
+    log_error "Anvil no respondió después de 30 segundos"
+    return 1
+}
+
+# Función para desplegar el contrato
+deploy_contract() {
+    log_info "Desplegando contrato EUR..."
+    
+    cd "$SC_DIR"
+    
+    # Verificar que Foundry esté instalado
+    if ! command -v forge &> /dev/null; then
+        log_error "Foundry no está instalado. Por favor instálalo primero."
+        exit 1
+    fi
+    
+    # Exportar PRIVATE_KEY para el script
+    export PRIVATE_KEY
+    
+    # Desplegar el contrato
+    log_info "Ejecutando script de deployment..."
+    
+    # Guardar output en archivo temporal para mejor parsing
+    TEMP_OUTPUT=$(mktemp)
+    forge script script/DeployEuro.s.sol:DeployEuroScript \
+        --rpc-url http://127.0.0.1:$ANVIL_PORT \
+        --private-key $PRIVATE_KEY \
+        --broadcast \
+        -vvv 2>&1 | tee "$TEMP_OUTPUT"
+    
+    # Extraer la dirección del contrato del output
+    # Buscar en el log de broadcast
+    EUR_ADDRESS=$(grep -oP '0x[a-fA-F0-9]{40}' "$TEMP_OUTPUT" | tail -n 1 || echo "")
+    
+    # Si no se encuentra, buscar en el broadcast folder
+    if [ -z "$EUR_ADDRESS" ]; then
+        BROADCAST_FILE=$(find "$SC_DIR/broadcast" -name "run-latest.json" 2>/dev/null | head -n 1)
+        if [ -n "$BROADCAST_FILE" ]; then
+            EUR_ADDRESS=$(grep -oP '"contractAddress":\s*"\K0x[a-fA-F0-9]{40}' "$BROADCAST_FILE" | head -n 1 || echo "")
+        fi
+    fi
+    
+    # Limpiar archivo temporal
+    rm -f "$TEMP_OUTPUT"
+    
+    if [ -z "$EUR_ADDRESS" ]; then
+        log_error "No se pudo extraer la dirección del contrato EUR"
+        log_error "Revisa el output del deployment arriba"
+        exit 1
+    fi
+    
+    log_success "Contrato EUR desplegado en: $EUR_ADDRESS"
+    echo "$EUR_ADDRESS"
+}
+
+# Función para crear/actualizar archivo .env
+update_env_file() {
+    local eur_address=$1
+    
+    log_info "Actualizando archivo .env.local..."
+    
+    # Crear archivo .env.local si no existe
+    if [ ! -f "$ENV_FILE" ]; then
+        touch "$ENV_FILE"
+    fi
+    
+    # Actualizar o agregar variables
+    if grep -q "NEXT_PUBLIC_EUR_ADDRESS" "$ENV_FILE"; then
+        sed -i.bak "s|NEXT_PUBLIC_EUR_ADDRESS=.*|NEXT_PUBLIC_EUR_ADDRESS=$eur_address|" "$ENV_FILE"
+    else
+        echo "NEXT_PUBLIC_EUR_ADDRESS=$eur_address" >> "$ENV_FILE"
+    fi
+    
+    if grep -q "NEXT_PUBLIC_EURX_ADDRESS" "$ENV_FILE"; then
+        # Mantener EURx si ya existe, si no dejar vacío
+        if ! grep -q "NEXT_PUBLIC_EURX_ADDRESS=0x" "$ENV_FILE"; then
+            sed -i.bak "s|NEXT_PUBLIC_EURX_ADDRESS=.*|NEXT_PUBLIC_EURX_ADDRESS=|" "$ENV_FILE"
+        fi
+    else
+        echo "NEXT_PUBLIC_EURX_ADDRESS=" >> "$ENV_FILE"
+    fi
+    
+    if ! grep -q "NEXT_PUBLIC_RPC_URL" "$ENV_FILE"; then
+        echo "NEXT_PUBLIC_RPC_URL=http://127.0.0.1:$ANVIL_PORT" >> "$ENV_FILE"
+    else
+        sed -i.bak "s|NEXT_PUBLIC_RPC_URL=.*|NEXT_PUBLIC_RPC_URL=http://127.0.0.1:$ANVIL_PORT|" "$ENV_FILE"
+    fi
+    
+    # Limpiar backup files
+    rm -f "$ENV_FILE.bak"
+    
+    log_success "Archivo .env.local actualizado"
+    
+    # También actualizar el archivo de configuración web3.ts
+    update_web3_config "$eur_address"
+}
+
+# Función para actualizar web3.ts con la dirección del contrato
+update_web3_config() {
+    local eur_address=$1
+    local web3_config="$WEB_DIR/src/config/web3.ts"
+    
+    log_info "Actualizando web3.ts con la dirección del contrato..."
+    
+    if [ -f "$web3_config" ]; then
+        # Actualizar la dirección EUR en el archivo usando un método más robusto
+        if grep -q "EUR: process.env.NEXT_PUBLIC_EUR_ADDRESS" "$web3_config"; then
+            # Usar perl para hacer el reemplazo de forma más segura
+            perl -i -pe "s|EUR: process\.env\.NEXT_PUBLIC_EUR_ADDRESS \|\| '[^']*'|EUR: process.env.NEXT_PUBLIC_EUR_ADDRESS || '$eur_address'|" "$web3_config" 2>/dev/null || \
+            sed -i.bak "s|EUR: process.env.NEXT_PUBLIC_EUR_ADDRESS || '[^']*'|EUR: process.env.NEXT_PUBLIC_EUR_ADDRESS || '$eur_address'|" "$web3_config"
+            rm -f "$web3_config.bak" 2>/dev/null || true
+            log_success "web3.ts actualizado"
+        else
+            log_warning "No se encontró la línea EUR en web3.ts, usando solo variables de entorno"
+        fi
+    else
+        log_warning "No se encontró web3.ts, se usará la variable de entorno"
+    fi
+}
+
+# Función para instalar dependencias del frontend
+install_dependencies() {
+    log_info "Verificando dependencias del frontend..."
+    
+    cd "$WEB_DIR"
+    
+    if [ ! -d "node_modules" ]; then
+        log_info "Instalando dependencias de npm..."
+        npm install
+        log_success "Dependencias instaladas"
+    else
+        log_info "Dependencias ya instaladas"
+    fi
+}
+
+# Función para iniciar el proyecto web
+start_web() {
+    log_info "Iniciando proyecto web..."
+    
+    cd "$WEB_DIR"
+    
+    # Verificar si Next.js ya está corriendo
+    if lsof -Pi :3000 -sTCP:LISTEN -t >/dev/null 2>&1 ; then
+        log_warning "El puerto 3000 ya está en uso. El servidor web puede estar corriendo."
+        log_info "Puedes acceder a http://localhost:3000"
+        return 0
+    fi
+    
+    log_info "Iniciando servidor de desarrollo de Next.js..."
+    log_success "El servidor web se iniciará en http://localhost:3000"
+    log_info "Presiona Ctrl+C para detener el servidor"
+    
+    # Iniciar en background y mostrar el log
+    npm run dev
+}
+
+# Función principal
+main() {
+    log_info "=== Script de Deployment Superfluid EUR Streaming ==="
+    log_info "Directorio del proyecto: $PROJECT_ROOT"
+    
+    # 1. Verificar/Iniciar Anvil
+    if ! check_anvil; then
+        start_anvil || exit 1
+    fi
+    
+    # Esperar un poco más para asegurar que Anvil esté completamente listo
+    sleep 3
+    
+    # 2. Desplegar contrato
+    EUR_ADDRESS=$(deploy_contract)
+    if [ -z "$EUR_ADDRESS" ]; then
+        log_error "Fallo en el deployment del contrato"
+        exit 1
+    fi
+    
+    # 3. Actualizar variables de entorno
+    update_env_file "$EUR_ADDRESS"
+    
+    # 4. Instalar dependencias
+    install_dependencies
+    
+    # 5. Mostrar resumen
+    echo ""
+    log_success "=== Deployment Completado ==="
+    echo ""
+    log_info "📋 Resumen:"
+    echo "   • Contrato EUR: $EUR_ADDRESS"
+    echo "   • Anvil: http://127.0.0.1:$ANVIL_PORT"
+    echo "   • Variables de entorno: $ENV_FILE"
+    echo ""
+    
+    # 6. Iniciar web si se solicita
+    if [[ "$1" == "--start-web" ]] || [[ "$1" == "-w" ]]; then
+        echo ""
+        start_web
+    else
+        log_info "Para iniciar el servidor web, ejecuta:"
+        log_info "  cd web && npm run dev"
+        echo ""
+        log_info "O ejecuta este script con el flag --start-web o -w:"
+        log_info "  ./scripts/deploy.sh --start-web"
+    fi
+}
+
+# Ejecutar función principal
+main "$@"
+
