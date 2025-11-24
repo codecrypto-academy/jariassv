@@ -4,36 +4,45 @@ import { useEffect, useState } from 'react';
 import { ethers } from 'ethers';
 import { getEURContract, getEURxSuperToken, getSuperfluidFramework } from '@/lib/superfluid';
 import { CONTRACT_ADDRESSES, NETWORK_CONFIG } from '@/config/web3';
+import { useWeb3 } from '@/contexts/Web3Context';
 import type { ContractInfo } from '@/types/contracts';
 
 export default function Dashboard() {
+  const { provider: contextProvider, account: contextAccount } = useWeb3();
   const [contractInfo, setContractInfo] = useState<ContractInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [account, setAccount] = useState<string | null>(null);
 
   useEffect(() => {
-    loadContractInfo();
-  }, []);
+    if (contextProvider) {
+      loadContractInfo();
+    }
+  }, [contextProvider]);
 
   const loadContractInfo = async () => {
+    if (!contextProvider) {
+      setError('Provider not available. Please wait for connection.');
+      setLoading(false);
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
 
-      // Conectar al provider
-      let provider: ethers.providers.Provider;
-      if (typeof window.ethereum !== 'undefined') {
-        provider = new ethers.providers.Web3Provider(window.ethereum);
-        const accounts = await (provider as ethers.providers.Web3Provider).listAccounts();
-        if (accounts.length > 0) {
-          setAccount(accounts[0]);
-        }
-      } else {
-        provider = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
-        const accounts = await provider.listAccounts();
-        if (accounts.length > 0) {
-          setAccount(accounts[0]);
+      // Usar el provider del contexto, pero asegurarse de que apunte a Anvil
+      // Si el provider es de MetaMask, verificar que esté en la red correcta
+      let provider: ethers.providers.Provider = contextProvider;
+      
+      // Si es un Web3Provider (MetaMask), verificar la red
+      if (provider instanceof ethers.providers.Web3Provider) {
+        const network = await provider.getNetwork();
+        console.log('Dashboard: MetaMask network:', network.chainId);
+        if (network.chainId !== NETWORK_CONFIG.chainId) {
+          console.warn(`Dashboard: MetaMask is on chain ${network.chainId}, but we need ${NETWORK_CONFIG.chainId}`);
+          // Usar provider de Anvil directamente en lugar de MetaMask
+          provider = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
+          console.log('Dashboard: Using Anvil provider instead of MetaMask');
         }
       }
 
@@ -105,8 +114,8 @@ export default function Dashboard() {
       }
 
       let balance = '0';
-      if (account) {
-        balance = ethers.utils.formatEther(await EUR.balanceOf(account));
+      if (contextAccount) {
+        balance = ethers.utils.formatEther(await EUR.balanceOf(contextAccount));
       }
 
       // Obtener información del Super Token EURx
@@ -132,9 +141,9 @@ export default function Dashboard() {
             EURxInfo.symbol = await EURx.symbol();
             EURxInfo.decimals = await EURx.decimals();
 
-            if (account) {
+            if (contextAccount) {
               const EURxBalance = await EURx.balanceOf({
-                account: account,
+                account: contextAccount,
                 providerOrSigner: provider,
               });
               EURxInfo.balance = ethers.utils.formatEther(EURxBalance);
@@ -338,10 +347,10 @@ export default function Dashboard() {
             <label className="text-sm text-gray-600">RPC URL</label>
             <p className="text-sm font-mono text-gray-600 break-all">{NETWORK_CONFIG.rpcUrl}</p>
           </div>
-          {account && (
+          {contextAccount && (
             <div>
               <label className="text-sm text-gray-600">Connected Account</label>
-              <p className="text-sm font-mono text-gray-600 break-all">{account}</p>
+              <p className="text-sm font-mono text-gray-600 break-all">{contextAccount}</p>
             </div>
           )}
         </div>
