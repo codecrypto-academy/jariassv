@@ -119,11 +119,12 @@ export default function CreateEURx() {
       setStatus('Obteniendo SuperTokenFactory...');
       
       // Crear instancia del contrato SuperTokenFactory directamente con ethers
-      // ABI simplificado del SuperTokenFactory para createERC20Wrapper
+      // ABI del SuperTokenFactory - upgradability es un uint8 (0=None, 1=Semi, 2=Full)
       const SUPER_TOKEN_FACTORY_ABI = [
-        'function createERC20Wrapper(address underlyingToken, uint8 underlyingDecimals, Upgradability upgradability, string calldata name, string calldata symbol) external returns (ISuperToken superToken)',
-        'function createERC20Wrapper(address underlyingToken, uint8 underlyingDecimals, string calldata name, string calldata symbol) external returns (ISuperToken superToken)',
-        'event SuperTokenCreated(ISuperToken indexed token, address indexed underlyingToken)',
+        'function createERC20Wrapper(address underlyingToken, uint8 underlyingDecimals, uint8 upgradability, string calldata name, string calldata symbol) external returns (address superToken)',
+        'function createERC20Wrapper(address underlyingToken, uint8 underlyingDecimals, string calldata name, string calldata symbol) external returns (address superToken)',
+        'event SuperTokenCreated(address indexed token, address indexed underlyingToken)',
+        'function getSuperToken(address underlyingToken) external view returns (address)',
       ];
       
       const factory = new ethers.Contract(
@@ -133,6 +134,7 @@ export default function CreateEURx() {
       );
       
       console.log('Factory address:', factory.address);
+      console.log('Factory contract methods:', Object.keys(factory.functions));
 
       setStatus('Creando Super Token EURx...');
       console.log('Creating EURx with params:', {
@@ -161,30 +163,50 @@ export default function CreateEURx() {
         console.warn('Approval may not be needed:', approveErr);
       }
 
-      // Intentar crear el Super Token con la firma que incluye upgradability
-      // upgradability: 1 = Semi-upgradable
+      // Intentar crear el Super Token
+      // upgradability: 0=None, 1=Semi-upgradable, 2=Full-upgradable
       let createTx: ethers.ContractTransaction;
+      let txHash: string;
+      
       try {
-        createTx = await factory.createERC20Wrapper(
+        // Primero intentar con la firma completa (con upgradability)
+        console.log('Attempting to create EURx with upgradability parameter...');
+        const tx = await factory['createERC20Wrapper(address,uint8,uint8,string,string)'](
           CONTRACT_ADDRESSES.EUR,
           18, // decimals
           1,  // upgradability: 1 = Semi-upgradable
           'Super Euro', // name
           'EURx' // symbol
         );
+        createTx = tx;
+        txHash = tx.hash;
       } catch (err: any) {
-        // Si falla, intentar sin el parámetro upgradability
-        console.log('First attempt failed, trying without upgradability parameter:', err.message);
-        createTx = await factory.createERC20Wrapper(
-          CONTRACT_ADDRESSES.EUR,
-          18, // decimals
-          'Super Euro', // name
-          'EURx' // symbol
-        );
+        console.log('First attempt failed:', err.message);
+        try {
+          // Si falla, intentar sin el parámetro upgradability
+          console.log('Attempting to create EURx without upgradability parameter...');
+          const tx = await factory['createERC20Wrapper(address,uint8,string,string)'](
+            CONTRACT_ADDRESSES.EUR,
+            18, // decimals
+            'Super Euro', // name
+            'EURx' // symbol
+          );
+          createTx = tx;
+          txHash = tx.hash;
+        } catch (err2: any) {
+          console.error('Both attempts failed:', err2);
+          throw new Error(
+            `Error al crear EURx: ${err2.message}\n\n` +
+            `Verifica que:\n` +
+            `1. El fork de mainnet está activo\n` +
+            `2. El contrato EUR está desplegado y aprobado\n` +
+            `3. Tienes suficiente ETH para gas`
+          );
+        }
       }
 
-      console.log('Transaction sent, hash:', createTx.hash);
-      setStatus(`Transacción enviada: ${createTx.hash}. Esperando confirmación...`);
+      console.log('Transaction sent, hash:', txHash);
+      setStatus(`Transacción enviada: ${txHash}. Esperando confirmación...`);
 
       const receipt = await createTx.wait();
       console.log('Transaction receipt:', receipt);
