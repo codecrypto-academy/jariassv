@@ -116,25 +116,71 @@ export default function CreateEURx() {
       }
 
       setStatus('Obteniendo SuperTokenFactory...');
-      // Obtener el SuperTokenFactory
-      const factory = await sf.contracts.getSuperTokenFactory();
+      
+      // Crear instancia del contrato SuperTokenFactory directamente con ethers
+      // ABI simplificado del SuperTokenFactory para createERC20Wrapper
+      const SUPER_TOKEN_FACTORY_ABI = [
+        'function createERC20Wrapper(address underlyingToken, uint8 underlyingDecimals, Upgradability upgradability, string calldata name, string calldata symbol) external returns (ISuperToken superToken)',
+        'function createERC20Wrapper(address underlyingToken, uint8 underlyingDecimals, string calldata name, string calldata symbol) external returns (ISuperToken superToken)',
+        'event SuperTokenCreated(ISuperToken indexed token, address indexed underlyingToken)',
+      ];
+      
+      const factory = new ethers.Contract(
+        SUPERFLUID_ADDRESSES.superTokenFactory,
+        SUPER_TOKEN_FACTORY_ABI,
+        sig
+      );
+      
       console.log('Factory address:', factory.address);
 
       setStatus('Creando Super Token EURx...');
       console.log('Creating EURx with params:', {
         underlyingToken: CONTRACT_ADDRESSES.EUR,
+        decimals: 18,
         name: 'Super Euro',
         symbol: 'EURx',
-        upgradability: 1,
       });
 
-      // Crear el Super Token EURx
-      const createTx = await factory.createERC20Wrapper({
-        underlyingToken: CONTRACT_ADDRESSES.EUR,
-        name: 'Super Euro',
-        symbol: 'EURx',
-        upgradability: 1, // Semi-upgradable
-      });
+      // Primero, aprobar tokens EUR al factory (si es necesario)
+      // Nota: Esto puede no ser necesario dependiendo de la implementación
+      try {
+        setStatus('Aprobando tokens EUR al factory...');
+        const EUR = new ethers.Contract(
+          CONTRACT_ADDRESSES.EUR,
+          ['function approve(address spender, uint256 amount) external returns (bool)'],
+          sig
+        );
+        const approveTx = await EUR.approve(
+          SUPERFLUID_ADDRESSES.superTokenFactory,
+          ethers.constants.MaxUint256
+        );
+        await approveTx.wait();
+        console.log('Tokens approved');
+      } catch (approveErr) {
+        console.warn('Approval may not be needed:', approveErr);
+      }
+
+      // Intentar crear el Super Token con la firma que incluye upgradability
+      // upgradability: 1 = Semi-upgradable
+      let createTx: ethers.ContractTransaction;
+      try {
+        createTx = await factory.createERC20Wrapper(
+          CONTRACT_ADDRESSES.EUR,
+          18, // decimals
+          1,  // upgradability: 1 = Semi-upgradable
+          'Super Euro', // name
+          'EURx' // symbol
+        );
+      } catch (err: any) {
+        // Si falla, intentar sin el parámetro upgradability
+        console.log('First attempt failed, trying without upgradability parameter:', err.message);
+        createTx = await factory.createERC20Wrapper(
+          CONTRACT_ADDRESSES.EUR,
+          18, // decimals
+          'Super Euro', // name
+          'EURx' // symbol
+        );
+      }
 
       console.log('Transaction sent, hash:', createTx.hash);
       setStatus(`Transacción enviada: ${createTx.hash}. Esperando confirmación...`);
@@ -154,25 +200,64 @@ export default function CreateEURx() {
           if (event.event === 'SuperTokenCreated' || 
               event.eventSignature?.includes('SuperTokenCreated')) {
             console.log('Found SuperTokenCreated event:', event.args);
-            if (event.args && event.args.length > 0) {
-              newEurxAddress = event.args[0] || event.args.superToken;
+            if (event.args) {
+              // El evento SuperTokenCreated tiene: (ISuperToken indexed token, address indexed underlyingToken)
+              // event.args[0] es el superToken, event.args[1] es el underlyingToken
+              if (event.args.token) {
+                newEurxAddress = event.args.token;
+              } else if (event.args.length > 0) {
+                newEurxAddress = event.args[0];
+              }
               break;
             }
           }
         }
       }
 
-      // Si no encontramos el evento, intentar obtenerlo del SDK
+      // Si no encontramos el evento, intentar obtenerlo del contrato factory
       if (!newEurxAddress) {
-        console.log('Event not found, trying to get from SDK...');
+        console.log('Event not found, trying to get from factory contract...');
         try {
-          const superTokenAddress = await factory.getSuperTokenByUnderlyingToken(CONTRACT_ADDRESSES.EUR);
+          // Intentar obtener usando el método getSuperToken si existe
+          const GET_SUPER_TOKEN_ABI = [
+            'function getSuperToken(address underlyingToken) external view returns (ISuperToken)',
+          ];
+          const factoryView = new ethers.Contract(
+            SUPERFLUID_ADDRESSES.superTokenFactory,
+            GET_SUPER_TOKEN_ABI,
+            prov
+          );
+          const superTokenAddress = await factoryView.getSuperToken(CONTRACT_ADDRESSES.EUR);
           console.log('SuperToken address from factory:', superTokenAddress);
           if (superTokenAddress && superTokenAddress !== ethers.constants.AddressZero) {
             newEurxAddress = superTokenAddress;
           }
         } catch (err) {
           console.warn('Could not get superToken from factory:', err);
+        }
+      }
+
+      // Si aún no tenemos la dirección, intentar obtenerla del SDK
+      if (!newEurxAddress) {
+        console.log('Trying to get from SDK...');
+        try {
+          // El SDK puede tener un método para obtener el SuperToken por underlying token
+          // Intentar cargar el SuperToken directamente si sabemos que fue creado
+          const logs = receipt.logs;
+          for (const log of logs) {
+            try {
+              const parsedLog = factory.interface.parseLog(log);
+              if (parsedLog && parsedLog.name === 'SuperTokenCreated') {
+                newEurxAddress = parsedLog.args.token || parsedLog.args[0];
+                console.log('Found address from parsed log:', newEurxAddress);
+                break;
+              }
+            } catch (parseErr) {
+              // Continuar con el siguiente log
+            }
+          }
+        } catch (err) {
+          console.warn('Could not get superToken from SDK:', err);
         }
       }
 
