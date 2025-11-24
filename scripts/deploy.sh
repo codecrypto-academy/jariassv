@@ -341,6 +341,7 @@ update_env_file() {
                [[ ! "$line" =~ ^NEXT_PUBLIC_EUR_ADDRESS= ]] && \
                [[ ! "$line" =~ ^NEXT_PUBLIC_EURX_ADDRESS= ]] && \
                [[ ! "$line" =~ ^NEXT_PUBLIC_RPC_URL= ]] && \
+               [[ ! "$line" =~ ^NEXT_PUBLIC_ANVIL_PRIVATE_KEY= ]] && \
                [[ "$line" =~ ^[A-Z_]+= ]]; then
                 printf "%s\n" "$line" >> "$temp_file"
             fi

@@ -34,30 +34,31 @@ export default function CreateEURx() {
 
       console.log('EUR address:', CONTRACT_ADDRESSES.EUR);
 
-      // Usar el provider y signer del contexto Web3 si están disponibles
-      let prov: ethers.providers.Provider;
-      let sig: ethers.Signer;
-
-      if (provider && signer) {
-        console.log('Using Web3 context provider and signer');
-        prov = provider;
-        sig = signer;
-      } else if (typeof window.ethereum !== 'undefined') {
-        console.log('Using window.ethereum');
-        prov = new ethers.providers.Web3Provider(window.ethereum);
-        sig = prov.getSigner();
-      } else {
-        console.log('Using local RPC provider');
-        prov = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
-        const accounts = await prov.listAccounts();
-        if (accounts.length === 0) {
-          throw new Error('No accounts available. Make sure Anvil is running.');
-        }
-        sig = prov.getSigner(accounts[0]);
+      // Leer la clave privada desde variable de entorno
+      // Clave privada por defecto de Anvil para la cuenta 0 (solo si no está configurada)
+      const ANVIL_PRIVATE_KEY = process.env.NEXT_PUBLIC_ANVIL_PRIVATE_KEY;
+      
+      if (!ANVIL_PRIVATE_KEY || !ANVIL_PRIVATE_KEY.startsWith('0x')) {
+        throw new Error('ANVIL_PRIVATE_KEY no está configurada correctamente en .env.local');
       }
-
+      
+      console.log('Using Anvil provider with private key from environment');
+      const prov = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
+      
+      // Crear un Wallet con la clave privada de Anvil
+      const wallet = new ethers.Wallet(ANVIL_PRIVATE_KEY, prov);
+      const sig = wallet;
+      
       const signerAddress = await sig.getAddress();
-      console.log('Using signer address:', signerAddress);
+      console.log('Using Anvil account 0 address:', signerAddress);
+      
+      // Verificar que Anvil está corriendo
+      try {
+        const network = await prov.getNetwork();
+        console.log('Connected to network:', network);
+      } catch (err) {
+        throw new Error('No se pudo conectar a Anvil. Asegúrate de que esté corriendo en ' + NETWORK_CONFIG.rpcUrl);
+      }
 
       setStatus('Verificando fork de mainnet...');
       
@@ -298,13 +299,11 @@ export default function CreateEURx() {
       {/* Información de conexión */}
       <div className="mb-4 p-3 bg-gray-50 rounded-lg">
         <p className="text-sm text-gray-600">
-          <strong>Estado:</strong> {isConnected ? '✅ Conectado' : '❌ No conectado'}
+          <strong>Modo:</strong> <span className="text-green-600 font-medium">🔧 Desarrollo (Anvil)</span>
         </p>
-        {account && (
-          <p className="text-sm text-gray-600 mt-1">
-            <strong>Cuenta:</strong> {account.slice(0, 6)}...{account.slice(-4)}
-          </p>
-        )}
+        <p className="text-sm text-gray-600 mt-1">
+          <strong>Cuenta:</strong> Usará la cuenta 0 de Anvil (0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266)
+        </p>
         {CONTRACT_ADDRESSES.EUR ? (
           <p className="text-sm text-gray-600 mt-1">
             <strong>EUR:</strong> {CONTRACT_ADDRESSES.EUR.slice(0, 6)}...{CONTRACT_ADDRESSES.EUR.slice(-4)}
@@ -316,6 +315,9 @@ export default function CreateEURx() {
         )}
         <p className="text-sm text-gray-600 mt-1">
           <strong>RPC:</strong> {NETWORK_CONFIG.rpcUrl}
+        </p>
+        <p className="text-xs text-gray-500 mt-2 italic">
+          Nota: Este componente usa directamente la clave privada de Anvil, no requiere MetaMask.
         </p>
       </div>
 
