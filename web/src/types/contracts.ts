@@ -74,5 +74,6 @@ export interface ContractInfo {
     balance: string;
     underlyingToken?: string;
   };
+  superTokenFactory?: string; // Dirección del Factory obtenida desde el Host
 }
 

@@ -66,54 +66,83 @@ export PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f
 
 Esta es la clave privada de la cuenta 0 de Anvil (por defecto).
 
-### 2.2 Desplegar el Contrato
+### 2.2 Desplegar los Contratos (EUR y EURx)
+
+**Nota**: El script `DeployAll.s.sol` despliega tanto el contrato EUR como crea el Super Token EURx en una sola ejecución.
 
 ```bash
 cd sc
-forge script script/DeployEuro.s.sol:DeployEuroScript \
+forge script script/DeployAll.s.sol:DeployAllScript \
   --rpc-url http://127.0.0.1:8545 \
   --private-key $PRIVATE_KEY \
   --broadcast
 ```
 
-### 2.3 Obtener la Dirección del Contrato
+**Importante**: Este script requiere que Anvil esté corriendo con fork de mainnet para poder crear el EURx. Si no tienes fork activo, solo se desplegará el EUR.
+
+### 2.3 Obtener las Direcciones de los Contratos
 
 Después del deployment, verás en la salida algo como:
 
 ```
 Euro token deployed at: 0x5FbDB2315678afecb367f032d93F642f64180aa3
+EURx Super Token created at: 0x1234567890123456789012345678901234567890
+
+=== Deployment Summary ===
+Euro (EUR) address: 0x5FbDB2315678afecb367f032d93F642f64180aa3
+EURx address: 0x1234567890123456789012345678901234567890
 ```
 
-**Copia esta dirección** - la necesitarás para los siguientes pasos.
+**Copia ambas direcciones** - las necesitarás para configurar las variables de entorno.
 
-Alternativamente, puedes obtenerla del archivo de broadcast:
+Alternativamente, puedes obtenerlas del archivo de broadcast:
 
 ```bash
-# Buscar en el archivo de broadcast
+# Buscar todas las direcciones en el archivo de broadcast
 grep -oE '"contractAddress"[[:space:]]*:[[:space:]]*"0x[a-fA-F0-9]{40}"' \
-  broadcast/DeployEuro.s.sol/31337/run-latest.json | \
-  grep -oE '0x[a-fA-F0-9]{40}' | head -n 1
+  broadcast/DeployAll.s.sol/31337/run-latest.json | \
+  grep -oE '0x[a-fA-F0-9]{40}'
 ```
 
-## Paso 3: Crear el Super Token EURx
+La primera dirección será EUR y la segunda será EURx (si se creó exitosamente).
+
+## Paso 3: Crear el Super Token EURx (Si no se creó automáticamente)
 
 ### 3.1 Opción A: Desde el Frontend (Recomendado)
+
+**Nota**: Si ya creaste EURx con `DeployAll.s.sol`, puedes saltar este paso.
 
 1. Configura las variables de entorno (ver Paso 4)
 2. Inicia el servidor web (ver Paso 5)
 3. Ve a la página "Create EURx" en el sidebar
 4. Haz clic en "Crear EURx Super Token"
+   - El componente obtendrá automáticamente el SuperTokenFactory desde el Host de Superfluid
 5. Espera a que se complete la transacción
 6. Copia la dirección del EURx generada
 
 ### 3.2 Opción B: Desde la Línea de Comandos
 
-#### 3.2.1 Aprobar Tokens EUR al Factory
+#### 3.2.1 Obtener SuperTokenFactory desde el Host
+
+Primero, necesitamos obtener la dirección del SuperTokenFactory desde el Host de Superfluid:
+
+```bash
+# Dirección del Host de Superfluid
+SUPERFLUID_HOST=0x4E583d9390082B65Bef884b629DFA426114CED6d
+
+# Obtener el Factory desde el Host
+SUPER_TOKEN_FACTORY=$(cast call $SUPERFLUID_HOST \
+  "getSuperTokenFactory()(address)" \
+  --rpc-url http://127.0.0.1:8545)
+
+echo "SuperTokenFactory: $SUPER_TOKEN_FACTORY"
+```
+
+#### 3.2.2 Aprobar Tokens EUR al Factory
 
 ```bash
 # Reemplaza EUR_ADDRESS con la dirección obtenida en el Paso 2
 EUR_ADDRESS=0x5FbDB2315678afecb367f032d93F642f64180aa3
-SUPER_TOKEN_FACTORY=0x0422689cc4087b6B7280e0a7e7F655200ec86Ae1
 
 # Aprobar tokens
 cast send $EUR_ADDRESS \
@@ -124,17 +153,17 @@ cast send $EUR_ADDRESS \
   --private-key $PRIVATE_KEY
 ```
 
-#### 3.2.2 Crear el Super Token
+#### 3.2.3 Crear el Super Token
 
 ```bash
 # Intentar con upgradability
 cast send $SUPER_TOKEN_FACTORY \
-  "createERC20Wrapper(address,uint8,string,string,uint8)" \
+  "createERC20Wrapper(address,uint8,uint8,string,string)" \
   $EUR_ADDRESS \
   18 \
+  1 \
   "Super Euro" \
   "EURx" \
-  1 \
   --rpc-url http://127.0.0.1:8545 \
   --private-key $PRIVATE_KEY
 ```
@@ -152,7 +181,7 @@ cast send $SUPER_TOKEN_FACTORY \
   --private-key $PRIVATE_KEY
 ```
 
-#### 3.2.3 Obtener la Dirección del EURx
+#### 3.2.4 Obtener la Dirección del EURx
 
 Después de crear el EURx, obtener su dirección:
 

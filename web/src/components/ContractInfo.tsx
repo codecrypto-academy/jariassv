@@ -106,6 +106,23 @@ export default function ContractInfo() {
         }
       }
 
+      // Obtener SuperTokenFactory desde el Host
+      let superTokenFactory = SUPERFLUID_ADDRESSES.superTokenFactory;
+      try {
+        const HOST_ABI = [
+          'function getSuperTokenFactory() external view returns (address)',
+        ];
+        const host = new ethers.Contract(
+          SUPERFLUID_ADDRESSES.host,
+          HOST_ABI,
+          provider
+        );
+        superTokenFactory = await host.getSuperTokenFactory();
+        console.log('SuperTokenFactory obtenido desde Host:', superTokenFactory);
+      } catch (err) {
+        console.warn('No se pudo obtener Factory desde Host, usando dirección configurada:', err);
+      }
+
       setContractInfo({
         EUR: {
           address: CONTRACT_ADDRESSES.EUR,
@@ -117,6 +134,7 @@ export default function ContractInfo() {
           owner,
         },
         EURx: EURxInfo,
+        superTokenFactory,
       });
     } catch (err: any) {
       console.error('Error loading contract info:', err);
@@ -383,8 +401,15 @@ export default function ContractInfo() {
             <div className="flex items-center justify-between">
               <span className="text-sm text-gray-600">Super Token Factory</span>
               <div className="flex items-center space-x-2">
-                <span className="text-sm font-mono text-gray-800">{SUPERFLUID_ADDRESSES.superTokenFactory}</span>
-                <button onClick={() => copyToClipboard(SUPERFLUID_ADDRESSES.superTokenFactory)} className="text-blue-600">📋</button>
+                <span className="text-sm font-mono text-gray-800">
+                  {contractInfo?.superTokenFactory || SUPERFLUID_ADDRESSES.superTokenFactory}
+                </span>
+                <button 
+                  onClick={() => copyToClipboard(contractInfo?.superTokenFactory || SUPERFLUID_ADDRESSES.superTokenFactory)} 
+                  className="text-blue-600"
+                >
+                  📋
+                </button>
               </div>
             </div>
           </div>
