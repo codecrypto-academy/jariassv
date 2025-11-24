@@ -101,16 +101,45 @@ export async function getAllFlowsFromEvents(
       null // receiver puede ser cualquier dirección
     );
 
-    // En Anvil local, buscar desde el bloque 0 para asegurar que capturamos todos los eventos
+    // Obtener el bloque actual
     const currentBlock = await provider.getBlockNumber();
     console.log('Streams: Current block:', currentBlock);
     console.log('Streams: Searching for flows from sender:', sender);
     
-    // Buscar desde el bloque 0 en desarrollo local, o desde hace 10000 bloques en producción
-    const fromBlock = currentBlock < 10000 ? 0 : Math.max(0, currentBlock - 10000);
-    console.log('Streams: Searching from block:', fromBlock, 'to latest');
+    // Limitar el rango de búsqueda debido a las limitaciones de Alchemy Free tier
+    // Alchemy Free tier solo permite rangos de hasta 10 bloques en eth_getLogs
+    // Buscar solo los últimos 10 bloques para evitar errores
+    const BLOCK_RANGE_LIMIT = 10;
+    const fromBlock = Math.max(0, currentBlock - BLOCK_RANGE_LIMIT);
+    const toBlock = currentBlock;
+    
+    console.log('Streams: Searching from block:', fromBlock, 'to', toBlock, `(range: ${toBlock - fromBlock} blocks)`);
 
-    const events = await cfaContract.queryFilter(filter, fromBlock, 'latest');
+    let events;
+    try {
+      events = await cfaContract.queryFilter(filter, fromBlock, toBlock);
+    } catch (error: any) {
+      // Si el error es por rango de bloques, intentar con un rango más pequeño
+      if (error.message?.includes('block range') || error.code === -32603) {
+        console.warn('Streams: Block range error, trying smaller range (last 5 blocks)');
+        const smallerFromBlock = Math.max(0, currentBlock - 5);
+        try {
+          events = await cfaContract.queryFilter(filter, smallerFromBlock, toBlock);
+        } catch (smallerError: any) {
+          console.error('Streams: Error querying events even with smaller range:', smallerError);
+          // Si aún falla, intentar solo el bloque actual
+          try {
+            events = await cfaContract.queryFilter(filter, currentBlock, currentBlock);
+          } catch (currentError: any) {
+            console.error('Streams: Error querying current block only:', currentError);
+            return [];
+          }
+        }
+      } else {
+        console.error('Streams: Error querying events:', error);
+        return [];
+      }
+    }
     console.log('Streams: Found', events.length, 'FlowUpdated events');
 
     const streams: StreamData[] = [];
