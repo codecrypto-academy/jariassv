@@ -19,7 +19,11 @@ NC='\033[0m' # No Color
 # Configuración
 ANVIL_PORT=8545
 ANVIL_CHAIN_ID=31337
-ANVIL_FORK_URL="${ANVIL_FORK_URL:-https://eth-mainnet.g.alchemy.com/v2/YOUR_KEY}"
+# Para usar fork de mainnet, configura la variable de entorno:
+# export ANVIL_FORK_URL="https://eth-mainnet.g.alchemy.com/v2/YOUR_KEY"
+# O usa otro proveedor RPC como Infura:
+# export ANVIL_FORK_URL="https://mainnet.infura.io/v3/YOUR_KEY"
+ANVIL_FORK_URL="${ANVIL_FORK_URL:-}"
 PRIVATE_KEY="${PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80}"
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SC_DIR="$PROJECT_ROOT/sc"
@@ -63,11 +67,13 @@ start_anvil() {
     sleep 2
     
     # Iniciar Anvil en background
-    if [ -n "$ANVIL_FORK_URL" ] && [ "$ANVIL_FORK_URL" != "https://eth-mainnet.g.alchemy.com/v2/YOUR_KEY" ]; then
+    if [ -n "$ANVIL_FORK_URL" ]; then
         log_info "Iniciando Anvil con fork de mainnet..."
+        log_info "Fork URL: $ANVIL_FORK_URL"
         anvil --chain-id $ANVIL_CHAIN_ID --fork-url "$ANVIL_FORK_URL" > /tmp/anvil.log 2>&1 &
     else
-        log_warning "ANVIL_FORK_URL no configurado, iniciando Anvil sin fork..."
+        log_warning "ANVIL_FORK_URL no configurado, iniciando Anvil sin fork (modo local)"
+        log_warning "Para usar fork de mainnet, configura: export ANVIL_FORK_URL='https://eth-mainnet.g.alchemy.com/v2/YOUR_KEY'"
         anvil --chain-id $ANVIL_CHAIN_ID > /tmp/anvil.log 2>&1 &
     fi
     

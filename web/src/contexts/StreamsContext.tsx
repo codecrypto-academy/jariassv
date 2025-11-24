@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { ethers } from 'ethers';
 import { getFlow, getRealtimeBalance } from '@/lib/superfluid';
+import { getAllFlowsFromEvents } from '@/lib/streams';
 import { CONTRACT_ADDRESSES, NETWORK_CONFIG } from '@/config/web3';
 import type { StreamData } from '@/types/contracts';
 import { useWeb3 } from './Web3Context';
@@ -33,31 +34,14 @@ export function StreamsProvider({ children }: { children: ReactNode }) {
       setLoading(true);
       setError(null);
 
-      // Nota: En producción, esto requeriría indexar eventos o usar un subgraph
-      // Por ahora, retornamos un array vacío
-      // En producción, usarías un servicio de indexación como The Graph
-      const mockStreams: StreamData[] = [];
-
-      // Si tienes una lista de receivers conocidos, puedes verificar sus flows
-      // const receivers = ['0x...', '0x...']; // Lista de receivers
-      // for (const receiver of receivers) {
-      //   const flow = await getFlow(provider, account, receiver);
-      //   if (flow && flow.flowRate !== '0') {
-      //     const balance = await getRealtimeBalance(provider, receiver);
-      //     mockStreams.push({
-      //       receiver,
-      //       flowRate: flow.flowRate,
-      //       balance: balance.availableBalance,
-      //       startTime: Date.now(),
-      //       status: 'active',
-      //     });
-      //   }
-      // }
-
-      setStreams(mockStreams);
+      // Obtener streams reales desde eventos del contrato CFA
+      const activeStreams = await getAllFlowsFromEvents(provider, account);
+      setStreams(activeStreams);
     } catch (err: any) {
       console.error('Error loading streams:', err);
       setError(err.message || 'Failed to load streams');
+      // En caso de error, retornar array vacío en lugar de fallar completamente
+      setStreams([]);
     } finally {
       setLoading(false);
     }
