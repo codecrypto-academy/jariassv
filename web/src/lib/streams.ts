@@ -1,0 +1,224 @@
+/**
+ * @file streams.ts
+ * @description Funciones para obtener streams usando eventos del contrato CFA
+ */
+
+import { ethers } from 'ethers';
+import { Framework } from '@superfluid-finance/sdk-core';
+import { CONTRACT_ADDRESSES, SUPERFLUID_ADDRESSES, NETWORK_CONFIG } from '@/config/web3';
+import type { StreamData } from '@/types/contracts';
+
+/**
+ * Verifica si el fork de mainnet está activo
+ */
+async function isForkActive(provider: ethers.providers.Provider): Promise<boolean> {
+  try {
+    const code = await provider.getCode(SUPERFLUID_ADDRESSES.resolver);
+    return code !== '0x' && code !== '0x0';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Obtiene todos los flows activos de un sender usando eventos del contrato CFA
+ */
+export async function getAllFlowsFromEvents(
+  provider: ethers.providers.Provider,
+  sender: string
+): Promise<StreamData[]> {
+  try {
+    // Verificar si el fork está activo
+    const forkActive = await isForkActive(provider);
+    if (!forkActive) {
+      console.warn('Fork de mainnet no está activo. No se pueden obtener streams.');
+      return [];
+    }
+
+    const sf = await Framework.create({
+      chainId: NETWORK_CONFIG.chainId,
+      provider,
+      resolverAddress: SUPERFLUID_ADDRESSES.resolver,
+      protocolReleaseVersion: 'v1',
+    });
+
+    if (!CONTRACT_ADDRESSES.EURx) {
+      return [];
+    }
+
+    // Verificar que el contrato EURx existe antes de intentar cargarlo
+    try {
+      const eurxCode = await provider.getCode(CONTRACT_ADDRESSES.EURx);
+      if (eurxCode === '0x' || eurxCode === '0x0') {
+        console.warn('EURx contract does not exist at address:', CONTRACT_ADDRESSES.EURx);
+        return [];
+      }
+    } catch (err) {
+      console.warn('Error checking EURx contract:', err);
+      return [];
+    }
+
+    let EURx;
+    try {
+      EURx = await sf.loadSuperToken(CONTRACT_ADDRESSES.EURx);
+    } catch (loadError: any) {
+      // Manejar errores específicos de bloque fuera de rango
+      if (loadError.message?.includes('BlockOutOfRangeError') || 
+          loadError.message?.includes('block height') ||
+          loadError.code === 'CALL_EXCEPTION') {
+        console.warn('Error loading SuperToken (block out of range):', loadError.message);
+        return [];
+      }
+      throw loadError;
+    }
+
+    let cfa;
+    try {
+      cfa = await sf.contracts.getConstantFlowAgreementV1();
+    } catch (cfaError: any) {
+      console.warn('Error getting CFA contract:', cfaError.message);
+      return [];
+    }
+
+    // Obtener eventos FlowUpdated del contrato CFA
+    // Buscamos eventos donde el sender es nuestra dirección
+    const filter = cfa.contract.filters.FlowUpdated(
+      CONTRACT_ADDRESSES.EURx,
+      sender,
+      null // receiver puede ser cualquier dirección
+    );
+
+    // Obtener eventos desde el bloque de deployment del contrato o desde hace 1000 bloques
+    const currentBlock = await provider.getBlockNumber();
+    const fromBlock = Math.max(0, currentBlock - 10000); // Últimos 10000 bloques
+
+    const events = await cfa.contract.queryFilter(filter, fromBlock, 'latest');
+
+    const streams: StreamData[] = [];
+
+    // Procesar eventos para obtener información de cada stream
+    for (const event of events) {
+      if (!event.args) continue;
+
+      const receiver = event.args.receiver;
+      const flowRate = event.args.flowRate.toString();
+
+      // Solo incluir streams activos (flowRate > 0)
+      if (flowRate !== '0') {
+        try {
+          // Obtener balance en tiempo real del receptor
+          const balance = await getRealtimeBalance(provider, receiver);
+          
+          streams.push({
+            receiver,
+            flowRate,
+            balance: balance.availableBalance,
+            startTime: event.blockNumber, // Usar block number como aproximación
+            status: 'active',
+          });
+        } catch (err) {
+          console.warn(`Error getting balance for ${receiver}:`, err);
+          // Incluir el stream de todas formas
+          streams.push({
+            receiver,
+            flowRate,
+            balance: '0',
+            startTime: event.blockNumber,
+            status: 'active',
+          });
+        }
+      }
+    }
+
+    // Eliminar duplicados (mismo receiver)
+    const uniqueStreams = streams.reduce((acc, stream) => {
+      const existing = acc.find((s) => s.receiver.toLowerCase() === stream.receiver.toLowerCase());
+      if (!existing) {
+        acc.push(stream);
+      } else {
+        // Si existe, mantener el más reciente
+        if (stream.startTime > existing.startTime) {
+          const index = acc.indexOf(existing);
+          acc[index] = stream;
+        }
+      }
+      return acc;
+    }, [] as StreamData[]);
+
+    return uniqueStreams;
+  } catch (error) {
+    console.error('Error getting flows from events:', error);
+    return [];
+  }
+}
+
+/**
+ * Helper para obtener balance en tiempo real
+ */
+async function getRealtimeBalance(
+  provider: ethers.providers.Provider,
+  account: string
+): Promise<{ availableBalance: string }> {
+  // Verificar si el fork está activo
+  const forkActive = await isForkActive(provider);
+  if (!forkActive) {
+    return { availableBalance: '0' };
+  }
+
+  try {
+    const sf = await Framework.create({
+      chainId: NETWORK_CONFIG.chainId,
+      provider,
+      resolverAddress: SUPERFLUID_ADDRESSES.resolver,
+      protocolReleaseVersion: 'v1',
+    });
+
+    if (!CONTRACT_ADDRESSES.EURx) {
+      return { availableBalance: '0' };
+    }
+
+    // Verificar que el contrato EURx existe
+    try {
+      const eurxCode = await provider.getCode(CONTRACT_ADDRESSES.EURx);
+      if (eurxCode === '0x' || eurxCode === '0x0') {
+        return { availableBalance: '0' };
+      }
+    } catch (err) {
+      console.warn('Error checking EURx contract:', err);
+      return { availableBalance: '0' };
+    }
+
+    let EURx;
+    try {
+      EURx = await sf.loadSuperToken(CONTRACT_ADDRESSES.EURx);
+    } catch (loadError: any) {
+      // Manejar errores específicos de bloque fuera de rango
+      if (loadError.message?.includes('BlockOutOfRangeError') || 
+          loadError.message?.includes('block height') ||
+          loadError.code === 'CALL_EXCEPTION') {
+        console.warn('Error loading SuperToken (block out of range):', loadError.message);
+        return { availableBalance: '0' };
+      }
+      throw loadError;
+    }
+
+    try {
+      const balance = await EURx.realtimeBalanceOf({
+        providerOrSigner: provider,
+        account: account,
+        timestamp: Date.now(),
+      });
+
+      return {
+        availableBalance: balance.availableBalance,
+      };
+    } catch (error) {
+      console.warn('Error getting realtime balance:', error);
+      return { availableBalance: '0' };
+    }
+  } catch (error) {
+    console.warn('Error getting realtime balance:', error);
+    return { availableBalance: '0' };
+  }
+}
+
