@@ -238,21 +238,31 @@ deploy_contract() {
 create_eurx() {
     local eur_address=$1
     
-    log_info "Creando Super Token EURx..." >&2
+    log_info "Intentando crear Super Token EURx..." >&2
+    log_warning "Nota: La creación automática de EURx puede fallar. Si falla, créalo desde el frontend." >&2
     
-    # Intentar usar cast directamente (más confiable)
+    # Intentar usar cast directamente
     if command -v cast &> /dev/null; then
         log_info "Intentando crear EURx usando cast..." >&2
         
-        # La función createERC20Wrapper puede tener diferentes firmas
-        # Intentamos con la firma más común
         TEMP_OUTPUT=$(mktemp)
-        
-        # Primero, obtener el address del SuperTokenFactory
         SUPER_TOKEN_FACTORY="0x0422689cc4087b6B7280e0a7e7F655200ec86Ae1"
         
-        # Intentar crear el wrapper
-        # Nota: La función puede requerir parámetros adicionales como upgradability
+        # Primero, aprobar el token EUR al factory
+        log_info "Aprobando EUR al SuperTokenFactory..." >&2
+        cast send "$eur_address" \
+            "approve(address,uint256)" \
+            "$SUPER_TOKEN_FACTORY" \
+            "$(cast --to-wei 1000000 ether)" \
+            --rpc-url "http://127.0.0.1:$ANVIL_PORT" \
+            --private-key "$PRIVATE_KEY" > "$TEMP_OUTPUT" 2>&1 || {
+            log_warning "No se pudo aprobar EUR al factory" >&2
+        }
+        
+        # Intentar crear el wrapper con la firma correcta
+        # La firma correcta según la documentación de Superfluid es:
+        # createERC20Wrapper(IERC20 underlyingToken, uint8 underlyingDecimals, string calldata name, string calldata symbol, uint8 upgradability)
+        log_info "Llamando a createERC20Wrapper..." >&2
         cast send "$SUPER_TOKEN_FACTORY" \
             "createERC20Wrapper(address,uint8,string,string,uint8)" \
             "$eur_address" \
@@ -263,25 +273,19 @@ create_eurx() {
             --rpc-url "http://127.0.0.1:$ANVIL_PORT" \
             --private-key "$PRIVATE_KEY" > "$TEMP_OUTPUT" 2>&1 || {
             
-            # Si falla, intentar sin el parámetro upgradability
-            log_info "Intentando con firma alternativa..." >&2
-            cast send "$SUPER_TOKEN_FACTORY" \
-                "createERC20Wrapper(address,uint8,string,string)" \
-                "$eur_address" \
-                18 \
-                "Super Euro" \
-                "EURx" \
-                --rpc-url "http://127.0.0.1:$ANVIL_PORT" \
-                --private-key "$PRIVATE_KEY" > "$TEMP_OUTPUT" 2>&1 || {
-                log_warning "No se pudo crear EURx usando cast. Intentando con forge script..." >&2
-                rm -f "$TEMP_OUTPUT"
-                create_eurx_with_forge "$eur_address"
-                return
-            }
+            log_warning "Error al crear EURx. Revisando detalles..." >&2
+            # Mostrar el error completo
+            cat "$TEMP_OUTPUT" >&2 || true
+            
+            log_info "El EURx debe crearse desde el frontend usando el SDK de Superfluid." >&2
+            log_info "Ve a la página 'Create EURx' en la aplicación web." >&2
+            rm -f "$TEMP_OUTPUT"
+            echo ""
+            return
         }
         
-        # Buscar la dirección del EURx en los eventos o logs
-        # El EURx se crea y su dirección puede estar en los logs de la transacción
+        # Buscar la dirección del EURx en los eventos
+        # El evento SuperTokenCreated contiene la dirección
         EURX_ADDRESS=$(grep -oE '0x[a-fA-F0-9]{40}' "$TEMP_OUTPUT" 2>/dev/null | tail -n 1 || echo "")
         rm -f "$TEMP_OUTPUT"
         
@@ -289,68 +293,20 @@ create_eurx() {
             log_success "EURx Super Token creado en: $EURX_ADDRESS" >&2
             printf "%s\n" "$EURX_ADDRESS"
         else
-            log_warning "No se pudo extraer la dirección de EURx de cast. Intentando con forge..." >&2
-            create_eurx_with_forge "$eur_address"
+            log_warning "No se pudo extraer la dirección de EURx automáticamente." >&2
+            log_info "Por favor, crea el EURx desde el frontend:" >&2
+            log_info "  1. Inicia el servidor web: cd web && npm run dev" >&2
+            log_info "  2. Ve a la página 'Create EURx' en el sidebar" >&2
+            log_info "  3. Haz clic en 'Crear EURx Super Token'" >&2
+            echo ""
         fi
     else
-        log_warning "cast no está disponible. Intentando con forge script..." >&2
-        create_eurx_with_forge "$eur_address"
+        log_warning "cast no está disponible." >&2
+        log_info "Por favor, crea el EURx desde el frontend usando el SDK de Superfluid." >&2
+        echo ""
     fi
 }
 
-# Función alternativa usando forge script
-create_eurx_with_forge() {
-    local eur_address=$1
-    
-    cd "$SC_DIR"
-    
-    # Exportar EUR_ADDRESS para el script
-    export EUR_ADDRESS="$eur_address"
-    export PRIVATE_KEY
-    
-    # Guardar output en archivo temporal
-    TEMP_OUTPUT=$(mktemp)
-    
-    # Ejecutar script de creación de EURx
-    forge script script/CreateEURx.s.sol:CreateEURxScript \
-        --rpc-url http://127.0.0.1:$ANVIL_PORT \
-        --private-key $PRIVATE_KEY \
-        --broadcast \
-        -vvv > "$TEMP_OUTPUT" 2>&1 || {
-        log_warning "No se pudo crear EURx automáticamente." >&2
-        log_info "Puedes crearlo manualmente desde el frontend o usando:" >&2
-        log_info "  cast send 0x0422689cc4087b6B7280e0a7e7F655200ec86Ae1 \\" >&2
-        log_info "    \"createERC20Wrapper(address,uint8,string,string,uint8)\" \\" >&2
-        log_info "    $eur_address 18 \"Super Euro\" \"EURx\" 1 \\" >&2
-        log_info "    --rpc-url http://127.0.0.1:$ANVIL_PORT --private-key \$PRIVATE_KEY" >&2
-        rm -f "$TEMP_OUTPUT"
-        echo ""
-        return
-    }
-    
-    # Extraer la dirección del EURx del output
-    EURX_ADDRESS=$(grep -oE '0x[a-fA-F0-9]{40}' "$TEMP_OUTPUT" 2>/dev/null | tail -n 1 || echo "")
-    
-    # Si no se encuentra, buscar en el broadcast folder
-    if [ -z "$EURX_ADDRESS" ]; then
-        BROADCAST_FILE=$(find "$SC_DIR/broadcast" -name "run-latest.json" 2>/dev/null | head -n 1)
-        if [ -n "$BROADCAST_FILE" ]; then
-            EURX_ADDRESS=$(grep -oE '"contractAddress"[[:space:]]*:[[:space:]]*"0x[a-fA-F0-9]{40}"' "$BROADCAST_FILE" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | tail -n 1 || echo "")
-        fi
-    fi
-    
-    # Limpiar archivo temporal
-    rm -f "$TEMP_OUTPUT"
-    
-    if [ -n "$EURX_ADDRESS" ] && [ "$EURX_ADDRESS" != "$eur_address" ]; then
-        log_success "EURx Super Token creado en: $EURX_ADDRESS" >&2
-        printf "%s\n" "$EURX_ADDRESS"
-    else
-        log_warning "No se pudo crear EURx automáticamente." >&2
-        log_info "Puedes crearlo manualmente desde el frontend." >&2
-        echo ""
-    fi
-}
 
 # Función para crear/actualizar archivo .env
 update_env_file() {
@@ -509,13 +465,21 @@ main() {
     if [ -n "$EURX_ADDRESS" ]; then
         echo "   • Contrato EURx: $EURX_ADDRESS"
     else
-        echo "   • Contrato EURx: No creado (crear manualmente desde el frontend)"
+        echo "   • Contrato EURx: No creado"
+        echo ""
+        log_warning "⚠️  IMPORTANTE: Debes crear el EURx desde el frontend:" >&2
+        echo "   1. Inicia el servidor: cd web && npm run dev" >&2
+        echo "   2. Ve a http://localhost:3000/create-eurx" >&2
+        echo "   3. Haz clic en 'Crear EURx Super Token'" >&2
+        echo "   4. Copia la dirección generada y actualiza .env.local" >&2
+        echo ""
     fi
     echo "   • Anvil: http://127.0.0.1:$ANVIL_PORT"
     if [ -n "$ANVIL_FORK_URL" ]; then
-        echo "   • Fork de mainnet: Activado"
+        echo "   • Fork de mainnet: ✅ Activado"
     else
-        echo "   • Fork de mainnet: Desactivado (modo local)"
+        echo "   • Fork de mainnet: ❌ Desactivado (modo local)"
+        log_warning "Sin fork, los contratos de Superfluid no estarán disponibles" >&2
     fi
     echo "   • Variables de entorno: $ENV_FILE"
     echo ""
