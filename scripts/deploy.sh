@@ -573,9 +573,12 @@ main() {
         exit 1
     fi
     
-    # 3. Crear Super Token EURx (con timeout para evitar que se quede colgado)
+    # 3. Crear Super Token EURx
+    # Nota: create_eurx tiene timeouts internos, pero si se queda colgado, 
+    # el usuario puede cancelar con Ctrl+C y crear EURx desde el frontend
     log_info "Intentando crear EURx (esto puede tomar unos segundos o fallar)..." >&2
-    EURX_ADDRESS=$(timeout 30 create_eurx "$EUR_ADDRESS" || echo "")
+    log_info "Si se queda colgado, presiona Ctrl+C y crea EURx desde el frontend." >&2
+    EURX_ADDRESS=$(create_eurx "$EUR_ADDRESS" || echo "")
     
     # 4. Actualizar variables de entorno
     update_env_file "$EUR_ADDRESS" "$EURX_ADDRESS"
