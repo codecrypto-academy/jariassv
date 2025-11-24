@@ -82,8 +82,7 @@ export async function getAllFlowsFromEvents(
         'function getFlow(address token, address sender, address receiver) external view returns (int96 flowRate, uint256 deposit, uint256 owedDeposit)',
       ];
       
-      // Usar la dirección del CFA desde la configuración
-      const { SUPERFLUID_ADDRESSES } = await import('@/config/web3');
+      // Usar la dirección del CFA desde la configuración (ya importada arriba)
       cfaContract = new ethers.Contract(
         SUPERFLUID_ADDRESSES.cfaV1,
         CFA_ABI,
