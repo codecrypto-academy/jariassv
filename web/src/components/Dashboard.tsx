@@ -39,7 +39,16 @@ export default function Dashboard() {
 
       // Obtener información del contrato EUR
       if (!CONTRACT_ADDRESSES.EUR) {
-        throw new Error('EUR contract address not configured');
+        throw new Error('EUR contract address not configured. Please run the deployment script first.');
+      }
+
+      // Verificar que el contrato existe antes de intentar llamar a sus métodos
+      const contractCode = await provider.getCode(CONTRACT_ADDRESSES.EUR);
+      if (!contractCode || contractCode === '0x' || contractCode === '0x0') {
+        throw new Error(
+          `EUR contract does not exist at address ${CONTRACT_ADDRESSES.EUR}. ` +
+          `Please deploy the contract first using: ./scripts/deploy.sh`
+        );
       }
 
       const EUR = getEURContract(provider);
@@ -62,6 +71,15 @@ export default function Dashboard() {
           symbol = await EUR.symbol().catch(() => 'EUR');
           decimals = await EUR.decimals().catch(() => 18);
           totalSupply = await EUR.totalSupply().catch(() => ethers.BigNumber.from(0));
+        } else if (err.code === 'CALL_EXCEPTION' || err.message?.includes('CALL_EXCEPTION')) {
+          // Si el contrato existe pero la llamada falla, puede ser un problema de ABI o fork
+          throw new Error(
+            `Failed to call EUR contract at ${CONTRACT_ADDRESSES.EUR}. ` +
+            `The contract exists but the call failed. This might indicate: ` +
+            `1. The contract ABI doesn't match, or ` +
+            `2. The mainnet fork is not active. ` +
+            `Error: ${err.message}`
+          );
         } else {
           throw err;
         }
@@ -82,30 +100,37 @@ export default function Dashboard() {
       };
 
       if (CONTRACT_ADDRESSES.EURx) {
-        try {
-          const EURx = await getEURxSuperToken(provider);
-          EURxInfo.address = EURx.address;
-          EURxInfo.name = await EURx.name();
-          EURxInfo.symbol = await EURx.symbol();
-          EURxInfo.decimals = await EURx.decimals();
+        // Verificar que el contrato EURx existe antes de intentar llamar a sus métodos
+        const eurxCode = await provider.getCode(CONTRACT_ADDRESSES.EURx).catch(() => '0x');
+        if (!eurxCode || eurxCode === '0x' || eurxCode === '0x0') {
+          console.warn(`EURx contract does not exist at ${CONTRACT_ADDRESSES.EURx}. It may not be deployed yet.`);
+          EURxInfo.address = 'Not deployed';
+        } else {
+          try {
+            const EURx = await getEURxSuperToken(provider);
+            EURxInfo.address = EURx.address;
+            EURxInfo.name = await EURx.name();
+            EURxInfo.symbol = await EURx.symbol();
+            EURxInfo.decimals = await EURx.decimals();
 
-          if (account) {
-            const EURxBalance = await EURx.balanceOf({
-              account: account,
-              providerOrSigner: provider,
-            });
-            EURxInfo.balance = ethers.utils.formatEther(EURxBalance);
-          }
-        } catch (err: any) {
-          console.warn('EURx not available:', err);
-          // Manejar errores específicos de bloque fuera de rango
-          if (err.message?.includes('BlockOutOfRangeError') || 
-              err.message?.includes('block height') ||
-              err.message?.includes('Fork de mainnet') ||
-              err.code === 'CALL_EXCEPTION') {
-            // Mantener información básica pero mostrar que requiere fork
-            EURxInfo.address = CONTRACT_ADDRESSES.EURx;
-            console.warn('EURx info limited due to block range error. This is normal in forked environments.');
+            if (account) {
+              const EURxBalance = await EURx.balanceOf({
+                account: account,
+                providerOrSigner: provider,
+              });
+              EURxInfo.balance = ethers.utils.formatEther(EURxBalance);
+            }
+          } catch (err: any) {
+            console.warn('EURx not available:', err);
+            // Manejar errores específicos de bloque fuera de rango
+            if (err.message?.includes('BlockOutOfRangeError') || 
+                err.message?.includes('block height') ||
+                err.message?.includes('Fork de mainnet') ||
+                err.code === 'CALL_EXCEPTION') {
+              // Mantener información básica pero mostrar que requiere fork
+              EURxInfo.address = CONTRACT_ADDRESSES.EURx;
+              console.warn('EURx info limited due to block range error. This is normal in forked environments.');
+            }
           }
         }
       }
