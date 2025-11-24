@@ -5,6 +5,7 @@ import { ethers } from 'ethers';
 import { upgradeToEuroX, downgradeFromEuroX, getEURContract, getEURxSuperToken } from '@/lib/superfluid';
 import { CONTRACT_ADDRESSES } from '@/config/web3';
 import { useWeb3 } from '@/contexts/Web3Context';
+import { useTransaction } from '@/contexts/TransactionContext';
 
 interface TokenBalance {
   EUR: string;
@@ -13,6 +14,7 @@ interface TokenBalance {
 
 export default function TokenManagement() {
   const { provider, signer, account } = useWeb3();
+  const { requestConfirmation } = useTransaction();
   const [balances, setBalances] = useState<TokenBalance>({ EUR: '0', EURx: '0' });
   const [upgradeAmount, setUpgradeAmount] = useState('');
   const [downgradeAmount, setDowngradeAmount] = useState('');
@@ -92,16 +94,31 @@ export default function TokenManagement() {
     try {
       setUpgradeLoading(true);
 
-      const tx = await upgradeToEuroX(signer, upgradeAmount);
-      console.log('Upgrade transaction hash:', tx.hash);
+      // Solicitar confirmación antes de ejecutar la transacción
+      const confirmed = await requestConfirmation({
+        title: 'Confirmar Upgrade: EUR → EURx',
+        description: `Estás a punto de convertir ${upgradeAmount} EUR a EURx. Esta acción convertirá tus tokens EUR estándar en Super Tokens EURx que pueden usarse para streaming.`,
+        details: {
+          from: account || undefined,
+          to: CONTRACT_ADDRESSES.EURx || undefined,
+          value: `${upgradeAmount} EUR`,
+        },
+        onConfirm: async () => {
+          const tx = await upgradeToEuroX(signer, upgradeAmount);
+          console.log('Upgrade transaction hash:', tx.hash);
+          await tx.wait();
+          setSuccess(`Upgrade exitoso: ${upgradeAmount} EUR convertidos a EURx`);
+          setUpgradeAmount('');
+          await loadBalances();
+        },
+      });
 
-      await tx.wait();
-      setSuccess(`Upgrade exitoso: ${upgradeAmount} EUR convertidos a EURx`);
-      setUpgradeAmount('');
-      await loadBalances();
+      if (!confirmed) {
+        setError('Transacción cancelada por el usuario');
+      }
     } catch (err: any) {
       console.error('Error upgrading:', err);
-      if (err.message?.includes('user rejected')) {
+      if (err.message?.includes('user rejected') || err.message?.includes('cancelada')) {
         setError('Transacción rechazada por el usuario');
       } else if (err.message?.includes('insufficient')) {
         setError('Balance insuficiente de EUR');
@@ -136,16 +153,31 @@ export default function TokenManagement() {
     try {
       setDowngradeLoading(true);
 
-      const tx = await downgradeFromEuroX(signer, downgradeAmount);
-      console.log('Downgrade transaction hash:', tx.hash);
+      // Solicitar confirmación antes de ejecutar la transacción
+      const confirmed = await requestConfirmation({
+        title: 'Confirmar Downgrade: EURx → EUR',
+        description: `Estás a punto de convertir ${downgradeAmount} EURx de vuelta a EUR. Esta acción convertirá tus Super Tokens EURx en tokens EUR estándar.`,
+        details: {
+          from: account || undefined,
+          to: CONTRACT_ADDRESSES.EUR || undefined,
+          value: `${downgradeAmount} EURx`,
+        },
+        onConfirm: async () => {
+          const tx = await downgradeFromEuroX(signer, downgradeAmount);
+          console.log('Downgrade transaction hash:', tx.hash);
+          await tx.wait();
+          setSuccess(`Downgrade exitoso: ${downgradeAmount} EURx convertidos a EUR`);
+          setDowngradeAmount('');
+          await loadBalances();
+        },
+      });
 
-      await tx.wait();
-      setSuccess(`Downgrade exitoso: ${downgradeAmount} EURx convertidos a EUR`);
-      setDowngradeAmount('');
-      await loadBalances();
+      if (!confirmed) {
+        setError('Transacción cancelada por el usuario');
+      }
     } catch (err: any) {
       console.error('Error downgrading:', err);
-      if (err.message?.includes('user rejected')) {
+      if (err.message?.includes('user rejected') || err.message?.includes('cancelada')) {
         setError('Transacción rechazada por el usuario');
       } else if (err.message?.includes('insufficient')) {
         setError('Balance insuficiente de EURx');

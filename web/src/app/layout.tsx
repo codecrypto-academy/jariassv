@@ -3,6 +3,7 @@ import './globals.css'
 import Layout from '@/components/Layout'
 import { Web3Provider } from '@/contexts/Web3Context'
 import { StreamsProvider } from '@/contexts/StreamsContext'
+import { TransactionProvider } from '@/contexts/TransactionContext'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 
 export const metadata: Metadata = {
@@ -20,9 +21,11 @@ export default function RootLayout({
       <body>
         <ErrorBoundary>
           <Web3Provider>
-            <StreamsProvider>
-              <Layout>{children}</Layout>
-            </StreamsProvider>
+            <TransactionProvider>
+              <StreamsProvider>
+                <Layout>{children}</Layout>
+              </StreamsProvider>
+            </TransactionProvider>
           </Web3Provider>
         </ErrorBoundary>
       </body>

@@ -8,6 +8,7 @@ import { useWeb3 } from '@/contexts/Web3Context';
 
 export default function CreateEURx() {
   const { provider, signer, account, isConnected } = useWeb3();
+  const { requestConfirmation } = useTransaction();
   const [loading, setLoading] = useState(false);
   const [eurxAddress, setEurxAddress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -183,50 +184,67 @@ export default function CreateEURx() {
         console.warn('Approval may not be needed:', approveErr);
       }
 
-      // Intentar crear el Super Token
-      // upgradability: 0=None, 1=Semi-upgradable, 2=Full-upgradable
-      let createTx: ethers.ContractTransaction;
-      let txHash: string;
-      
-      try {
-        // Primero intentar con la firma completa (con upgradability)
-        console.log('Attempting to create EURx with upgradability parameter...');
-        const tx = await factory['createERC20Wrapper(address,uint8,uint8,string,string)'](
-          CONTRACT_ADDRESSES.EUR,
-          18, // decimals
-          1,  // upgradability: 1 = Semi-upgradable
-          'Super Euro', // name
-          'EURx' // symbol
-        );
-        createTx = tx;
-        txHash = tx.hash;
-      } catch (err: any) {
-        console.log('First attempt failed:', err.message);
-        try {
-          // Si falla, intentar sin el parámetro upgradability
-          console.log('Attempting to create EURx without upgradability parameter...');
-          const tx = await factory['createERC20Wrapper(address,uint8,string,string)'](
-            CONTRACT_ADDRESSES.EUR,
-            18, // decimals
-            'Super Euro', // name
-            'EURx' // symbol
-          );
-          createTx = tx;
-          txHash = tx.hash;
-        } catch (err2: any) {
-          console.error('Both attempts failed:', err2);
-          throw new Error(
-            `Error al crear EURx: ${err2.message}\n\n` +
-            `Verifica que:\n` +
-            `1. El fork de mainnet está activo\n` +
-            `2. El contrato EUR está desplegado y aprobado\n` +
-            `3. Tienes suficiente ETH para gas`
-          );
-        }
-      }
+      // Solicitar confirmación antes de crear el Super Token
+      let createTx: ethers.ContractTransaction | null = null;
+      let txHash: string | null = null;
 
-      console.log('Transaction sent, hash:', txHash);
-      setStatus(`Transacción enviada: ${txHash}. Esperando confirmación...`);
+      const confirmed = await requestConfirmation({
+        title: 'Confirmar Creación de EURx Super Token',
+        description: 'Estás a punto de crear el Super Token EURx a partir del token EUR. Esta operación creará un nuevo contrato Super Token que puede usarse para streaming de dinero.',
+        details: {
+          from: account || undefined,
+          to: factoryAddress,
+          value: '0 ETH (solo gas)',
+        },
+        onConfirm: async () => {
+          // Intentar crear el Super Token
+          // upgradability: 0=None, 1=Semi-upgradable, 2=Full-upgradable
+          try {
+            // Primero intentar con la firma completa (con upgradability)
+            console.log('Attempting to create EURx with upgradability parameter...');
+            const tx = await factory['createERC20Wrapper(address,uint8,uint8,string,string)'](
+              CONTRACT_ADDRESSES.EUR,
+              18, // decimals
+              1,  // upgradability: 1 = Semi-upgradable
+              'Super Euro', // name
+              'EURx' // symbol
+            );
+            createTx = tx;
+            txHash = tx.hash;
+          } catch (err: any) {
+            console.log('First attempt failed:', err.message);
+            try {
+              // Si falla, intentar sin el parámetro upgradability
+              console.log('Attempting to create EURx without upgradability parameter...');
+              const tx = await factory['createERC20Wrapper(address,uint8,string,string)'](
+                CONTRACT_ADDRESSES.EUR,
+                18, // decimals
+                'Super Euro', // name
+                'EURx' // symbol
+              );
+              createTx = tx;
+              txHash = tx.hash;
+            } catch (err2: any) {
+              console.error('Both attempts failed:', err2);
+              throw new Error(
+                `Error al crear EURx: ${err2.message}\n\n` +
+                `Verifica que:\n` +
+                `1. El fork de mainnet está activo\n` +
+                `2. El contrato EUR está desplegado y aprobado\n` +
+                `3. Tienes suficiente ETH para gas`
+              );
+            }
+          }
+
+          console.log('Transaction sent, hash:', txHash);
+          setStatus(`Transacción enviada: ${txHash}. Esperando confirmación...`);
+        },
+      });
+
+      if (!confirmed || !createTx || !txHash) {
+        setError('Creación de EURx cancelada por el usuario');
+        return;
+      }
 
       const receipt = await createTx.wait();
       console.log('Transaction receipt:', receipt);

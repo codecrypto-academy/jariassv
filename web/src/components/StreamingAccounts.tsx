@@ -6,10 +6,12 @@ import { getFlow, getRealtimeBalance, deleteFlow, updateFlow } from '@/lib/super
 import { getAllFlowsFromEvents } from '@/lib/streams';
 import { CONTRACT_ADDRESSES, DEFAULT_FLOW_RATE } from '@/config/web3';
 import { useWeb3 } from '@/contexts/Web3Context';
+import { useTransaction } from '@/contexts/TransactionContext';
 import type { StreamData } from '@/types/contracts';
 
 export default function StreamingAccounts() {
   const { provider, signer, account } = useWeb3();
+  const { requestConfirmation } = useTransaction();
   const [streams, setStreams] = useState<StreamData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,9 +50,25 @@ export default function StreamingAccounts() {
     }
 
     try {
-      const tx = await deleteFlow(signer, receiver);
-      await tx.wait();
-      await loadStreams();
+      // Solicitar confirmación antes de pausar el stream
+      const confirmed = await requestConfirmation({
+        title: 'Confirmar Pausar Stream',
+        description: `Estás a punto de pausar el stream hacia ${receiver.slice(0, 6)}...${receiver.slice(-4)}. Esto detendrá el flujo de tokens.`,
+        details: {
+          from: account,
+          to: receiver,
+        },
+        onConfirm: async () => {
+          const tx = await deleteFlow(signer, receiver);
+          await tx.wait();
+          await loadStreams();
+        },
+      });
+
+      if (!confirmed) {
+        // Usuario canceló, no hacer nada
+        return;
+      }
     } catch (err: any) {
       console.error('Error pausing stream:', err);
       alert(`Error: ${err.message}`);

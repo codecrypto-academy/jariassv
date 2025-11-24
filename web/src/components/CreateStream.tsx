@@ -5,11 +5,13 @@ import { ethers } from 'ethers';
 import { createFlow, calculateFlowRate } from '@/lib/superfluid';
 import { CONTRACT_ADDRESSES, DEFAULT_FLOW_RATE } from '@/config/web3';
 import { useWeb3 } from '@/contexts/Web3Context';
+import { useTransaction } from '@/contexts/TransactionContext';
 import { useRouter } from 'next/navigation';
 
 export default function CreateStream() {
   const router = useRouter();
   const { signer, account } = useWeb3();
+  const { requestConfirmation } = useTransaction();
   const [receiver, setReceiver] = useState('');
   const [flowRate, setFlowRate] = useState(DEFAULT_FLOW_RATE.EUR_PER_MONTH.toString());
   const [loading, setLoading] = useState(false);
@@ -56,25 +58,41 @@ export default function CreateStream() {
       // Calcular flow rate en wei/segundo
       const flowRateWei = calculateFlowRate(parseFloat(flowRate));
 
-      // Crear el stream
-      const tx = await createFlow(signer, receiver, flowRateWei);
-      
-      console.log('Transaction hash:', tx.hash);
-      
-      // Esperar confirmación
-      await tx.wait();
-      
-      setSuccess(true);
-      
-      // Redirigir a la página de streaming después de 2 segundos
-      setTimeout(() => {
-        router.push('/streaming');
-      }, 2000);
+      // Solicitar confirmación antes de ejecutar la transacción
+      const confirmed = await requestConfirmation({
+        title: 'Confirmar Creación de Stream',
+        description: `Estás a punto de crear un stream de ${flowRate} EURx/mes hacia ${receiver.slice(0, 6)}...${receiver.slice(-4)}. Este stream enviará tokens continuamente hasta que lo detengas.`,
+        details: {
+          from: account || undefined,
+          to: receiver,
+          value: `${flowRate} EURx/mes`,
+        },
+        onConfirm: async () => {
+          // Crear el stream
+          const tx = await createFlow(signer, receiver, flowRateWei);
+          
+          console.log('Transaction hash:', tx.hash);
+          
+          // Esperar confirmación
+          await tx.wait();
+          
+          setSuccess(true);
+          
+          // Redirigir a la página de streaming después de 2 segundos
+          setTimeout(() => {
+            router.push('/streaming');
+          }, 2000);
+        },
+      });
+
+      if (!confirmed) {
+        setError('Transacción cancelada por el usuario');
+      }
     } catch (err: any) {
       console.error('Error creating stream:', err);
       
       // Mensajes de error más descriptivos
-      if (err.message?.includes('user rejected')) {
+      if (err.message?.includes('user rejected') || err.message?.includes('cancelada')) {
         setError('Transacción rechazada por el usuario');
       } else if (err.message?.includes('insufficient')) {
         setError('Balance insuficiente de EURx para crear el stream');

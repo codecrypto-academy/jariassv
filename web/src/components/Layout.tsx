@@ -4,12 +4,16 @@ import { ReactNode } from 'react';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import ForkWarning from './ForkWarning';
+import TransactionConfirmationModal from './TransactionConfirmationModal';
+import { useTransaction } from '@/contexts/TransactionContext';
 
 interface LayoutProps {
   children: ReactNode;
 }
 
 export default function Layout({ children }: LayoutProps) {
+  const { isOpen, title, description, details, loading, confirm, reject } = useTransaction();
+
   return (
     <div className="flex h-screen bg-gray-50">
       {/* Sidebar */}
@@ -30,6 +34,17 @@ export default function Layout({ children }: LayoutProps) {
           {children}
         </main>
       </div>
+
+      {/* Transaction Confirmation Modal */}
+      <TransactionConfirmationModal
+        isOpen={isOpen}
+        onConfirm={confirm}
+        onReject={reject}
+        title={title}
+        description={description}
+        details={details}
+        loading={loading}
+      />
     </div>
   );
 }
