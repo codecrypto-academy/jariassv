@@ -284,20 +284,63 @@ create_eurx() {
             return
         }
         
-        # Buscar la dirección del EURx en los eventos
-        # El evento SuperTokenCreated contiene la dirección
-        EURX_ADDRESS=$(grep -oE '0x[a-fA-F0-9]{40}' "$TEMP_OUTPUT" 2>/dev/null | tail -n 1 || echo "")
+        # Obtener el hash de la transacción
+        TX_HASH=$(grep -oE '0x[a-fA-F0-9]{64}' "$TEMP_OUTPUT" 2>/dev/null | head -n 1 || echo "")
         rm -f "$TEMP_OUTPUT"
         
-        if [ -n "$EURX_ADDRESS" ] && [ "$EURX_ADDRESS" != "$eur_address" ]; then
-            log_success "EURx Super Token creado en: $EURX_ADDRESS" >&2
-            printf "%s\n" "$EURX_ADDRESS"
-        else
-            log_warning "No se pudo extraer la dirección de EURx automáticamente." >&2
+        if [ -z "$TX_HASH" ]; then
+            log_warning "No se pudo obtener el hash de la transacción." >&2
             log_info "Por favor, crea el EURx desde el frontend:" >&2
             log_info "  1. Inicia el servidor web: cd web && npm run dev" >&2
             log_info "  2. Ve a la página 'Create EURx' en el sidebar" >&2
             log_info "  3. Haz clic en 'Crear EURx Super Token'" >&2
+            echo ""
+            return
+        fi
+        
+        log_info "Transacción enviada. Hash: $TX_HASH" >&2
+        log_info "Esperando confirmación y extrayendo dirección del EURx..." >&2
+        
+        # Esperar a que la transacción sea minada
+        sleep 2
+        
+        # Obtener el receipt de la transacción usando cast
+        RECEIPT_OUTPUT=$(mktemp)
+        cast receipt "$TX_HASH" --rpc-url "http://127.0.0.1:$ANVIL_PORT" > "$RECEIPT_OUTPUT" 2>&1 || {
+            log_warning "No se pudo obtener el receipt de la transacción." >&2
+            rm -f "$RECEIPT_OUTPUT"
+            echo ""
+            return
+        }
+        
+        # Buscar la dirección del EURx en los logs del receipt
+        # El evento SuperTokenCreated tiene la dirección del token como primer topic indexado
+        EURX_ADDRESS=$(cast receipt "$TX_HASH" --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null | \
+            grep -A 10 "logs" | grep -oE '0x[a-fA-F0-9]{40}' | \
+            grep -v "$eur_address" | grep -v "$SUPER_TOKEN_FACTORY" | head -n 1 || echo "")
+        
+        rm -f "$RECEIPT_OUTPUT"
+        
+        # Si no encontramos en los logs, intentar obtener desde el factory
+        if [ -z "$EURX_ADDRESS" ]; then
+            log_info "Intentando obtener dirección desde el factory..." >&2
+            EURX_ADDRESS=$(cast call "$SUPER_TOKEN_FACTORY" \
+                "getSuperToken(address)(address)" \
+                "$eur_address" \
+                --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null | \
+                grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+        fi
+        
+        if [ -n "$EURX_ADDRESS" ] && [ "$EURX_ADDRESS" != "$eur_address" ] && [ "$EURX_ADDRESS" != "0x0000000000000000000000000000000000000000" ]; then
+            log_success "EURx Super Token creado en: $EURX_ADDRESS" >&2
+            printf "%s\n" "$EURX_ADDRESS"
+        else
+            log_warning "No se pudo extraer la dirección de EURx automáticamente." >&2
+            log_info "La transacción fue enviada (hash: $TX_HASH) pero no se pudo obtener la dirección." >&2
+            log_info "Puedes:" >&2
+            log_info "  1. Verificar la transacción en Anvil" >&2
+            log_info "  2. Crear el EURx desde el frontend (más confiable)" >&2
+            log_info "  3. Usar: cast call $SUPER_TOKEN_FACTORY \"getSuperToken(address)(address)\" $eur_address --rpc-url http://127.0.0.1:$ANVIL_PORT" >&2
             echo ""
         fi
     else

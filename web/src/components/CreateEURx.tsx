@@ -210,40 +210,95 @@ export default function CreateEURx() {
 
       const receipt = await createTx.wait();
       console.log('Transaction receipt:', receipt);
+      console.log('Transaction logs:', receipt.logs);
 
       setStatus('Buscando dirección del EURx creado...');
 
       // Buscar el evento SuperTokenCreated para obtener la dirección
       let newEurxAddress: string | null = null;
 
-      // Intentar obtener del evento
-      if (receipt.events) {
+      // Método 1: Parsear logs usando la interfaz del factory
+      try {
+        const eventInterface = new ethers.utils.Interface([
+          'event SuperTokenCreated(address indexed token, address indexed underlyingToken)',
+        ]);
+        
+        for (const log of receipt.logs) {
+          try {
+            // Verificar si el log es del factory
+            if (log.address.toLowerCase() === SUPERFLUID_ADDRESSES.superTokenFactory.toLowerCase()) {
+              const parsedLog = eventInterface.parseLog(log);
+              if (parsedLog && parsedLog.name === 'SuperTokenCreated') {
+                newEurxAddress = parsedLog.args.token;
+                console.log('Found EURx address from event (method 1):', newEurxAddress);
+                break;
+              }
+            }
+          } catch (parseErr) {
+            // Continuar con el siguiente log
+          }
+        }
+      } catch (err) {
+        console.warn('Error parsing logs with event interface:', err);
+      }
+
+      // Método 2: Intentar parsear con la interfaz del factory contract
+      if (!newEurxAddress) {
+        try {
+          for (const log of receipt.logs) {
+            try {
+              if (log.address.toLowerCase() === SUPERFLUID_ADDRESSES.superTokenFactory.toLowerCase()) {
+                const parsedLog = factory.interface.parseLog(log);
+                if (parsedLog && parsedLog.name === 'SuperTokenCreated') {
+                  // El primer argumento es el token address
+                  newEurxAddress = parsedLog.args.token || parsedLog.args[0];
+                  console.log('Found EURx address from event (method 2):', newEurxAddress);
+                  break;
+                }
+              }
+            } catch (parseErr) {
+              // Continuar con el siguiente log
+            }
+          }
+        } catch (err) {
+          console.warn('Error parsing logs with factory interface:', err);
+        }
+      }
+
+      // Método 3: Buscar en receipt.events (si está disponible)
+      if (!newEurxAddress && receipt.events) {
         for (const event of receipt.events) {
-          console.log('Event:', event.event, event.eventSignature);
+          console.log('Event:', event.event, event.eventSignature, event.args);
           if (event.event === 'SuperTokenCreated' || 
               event.eventSignature?.includes('SuperTokenCreated')) {
             console.log('Found SuperTokenCreated event:', event.args);
             if (event.args) {
-              // El evento SuperTokenCreated tiene: (ISuperToken indexed token, address indexed underlyingToken)
-              // event.args[0] es el superToken, event.args[1] es el underlyingToken
               if (event.args.token) {
                 newEurxAddress = event.args.token;
-              } else if (event.args.length > 0) {
+              } else if (Array.isArray(event.args) && event.args.length > 0) {
                 newEurxAddress = event.args[0];
+              } else if (typeof event.args === 'object') {
+                // Intentar obtener el primer valor del objeto
+                const values = Object.values(event.args);
+                if (values.length > 0 && typeof values[0] === 'string') {
+                  newEurxAddress = values[0];
+                }
               }
-              break;
+              if (newEurxAddress) {
+                console.log('Found EURx address from receipt.events:', newEurxAddress);
+                break;
+              }
             }
           }
         }
       }
 
-      // Si no encontramos el evento, intentar obtenerlo del contrato factory
+      // Método 4: Intentar obtenerlo del contrato factory usando getSuperToken
       if (!newEurxAddress) {
         console.log('Event not found, trying to get from factory contract...');
         try {
-          // Intentar obtener usando el método getSuperToken si existe
           const GET_SUPER_TOKEN_ABI = [
-            'function getSuperToken(address underlyingToken) external view returns (ISuperToken)',
+            'function getSuperToken(address underlyingToken) external view returns (address)',
           ];
           const factoryView = new ethers.Contract(
             SUPERFLUID_ADDRESSES.superTokenFactory,
@@ -251,7 +306,7 @@ export default function CreateEURx() {
             prov
           );
           const superTokenAddress = await factoryView.getSuperToken(CONTRACT_ADDRESSES.EUR);
-          console.log('SuperToken address from factory:', superTokenAddress);
+          console.log('SuperToken address from factory.getSuperToken:', superTokenAddress);
           if (superTokenAddress && superTokenAddress !== ethers.constants.AddressZero) {
             newEurxAddress = superTokenAddress;
           }
@@ -260,27 +315,37 @@ export default function CreateEURx() {
         }
       }
 
-      // Si aún no tenemos la dirección, intentar obtenerla del SDK
+      // Método 5: Buscar en todos los logs por direcciones que no sean conocidas
       if (!newEurxAddress) {
-        console.log('Trying to get from SDK...');
-        try {
-          // El SDK puede tener un método para obtener el SuperToken por underlying token
-          // Intentar cargar el SuperToken directamente si sabemos que fue creado
-          const logs = receipt.logs;
-          for (const log of logs) {
-            try {
-              const parsedLog = factory.interface.parseLog(log);
-              if (parsedLog && parsedLog.name === 'SuperTokenCreated') {
-                newEurxAddress = parsedLog.args.token || parsedLog.args[0];
-                console.log('Found address from parsed log:', newEurxAddress);
-                break;
+        console.log('Trying to find new contract address in logs...');
+        const knownAddresses = new Set([
+          CONTRACT_ADDRESSES.EUR.toLowerCase(),
+          SUPERFLUID_ADDRESSES.superTokenFactory.toLowerCase(),
+          SUPERFLUID_ADDRESSES.resolver.toLowerCase(),
+          SUPERFLUID_ADDRESSES.host.toLowerCase(),
+        ]);
+        
+        for (const log of receipt.logs) {
+          // Buscar direcciones en los topics (eventos indexados)
+          for (const topic of log.topics) {
+            if (topic && topic.length === 66) { // 0x + 64 caracteres
+              const addr = '0x' + topic.slice(-40);
+              if (!knownAddresses.has(addr.toLowerCase()) && addr !== ethers.constants.AddressZero) {
+                // Verificar que sea un contrato válido
+                try {
+                  const code = await prov.getCode(addr);
+                  if (code && code !== '0x' && code !== '0x0') {
+                    newEurxAddress = addr;
+                    console.log('Found potential EURx address from log topics:', newEurxAddress);
+                    break;
+                  }
+                } catch {
+                  // Continuar
+                }
               }
-            } catch (parseErr) {
-              // Continuar con el siguiente log
             }
           }
-        } catch (err) {
-          console.warn('Could not get superToken from SDK:', err);
+          if (newEurxAddress) break;
         }
       }
 
