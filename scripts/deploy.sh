@@ -323,6 +323,7 @@ update_env_file() {
     local eurx_address=$2
     
     log_info "Actualizando archivo .env.local..." >&2
+    log_info "  Parámetros recibidos: eur_address=$eur_address, eurx_address=${eurx_address:-'(vacío)'}" >&2
     
     # Crear archivo temporal
     temp_file=$(mktemp)
@@ -372,6 +373,15 @@ update_env_file() {
     # Mover archivo temporal al destino
     mv "$temp_file" "$ENV_FILE"
     log_success "Archivo .env.local actualizado" >&2
+    
+    # Verificar que el archivo se creó correctamente
+    if [ -f "$ENV_FILE" ]; then
+        log_info "Verificación del archivo .env.local:" >&2
+        log_info "  NEXT_PUBLIC_EUR_ADDRESS=$(grep '^NEXT_PUBLIC_EUR_ADDRESS=' "$ENV_FILE" | cut -d'=' -f2)" >&2
+        log_info "  NEXT_PUBLIC_EURX_ADDRESS=$(grep '^NEXT_PUBLIC_EURX_ADDRESS=' "$ENV_FILE" | cut -d'=' -f2)" >&2
+    else
+        log_error "El archivo .env.local no se creó correctamente" >&2
+    fi
 }
 
 # Función para instalar dependencias
@@ -425,12 +435,18 @@ main() {
     EUR_ADDRESS=$(echo "$DEPLOYMENT_RESULT" | cut -d'|' -f1)
     EURX_ADDRESS=$(echo "$DEPLOYMENT_RESULT" | cut -d'|' -f2)
     
+    # Debug: mostrar las direcciones obtenidas
+    log_info "Direcciones obtenidas del deployment:" >&2
+    log_info "  EUR_ADDRESS: ${EUR_ADDRESS:-'(vacío)'}" >&2
+    log_info "  EURX_ADDRESS: ${EURX_ADDRESS:-'(vacío)'}" >&2
+    
     if [ -z "$EUR_ADDRESS" ]; then
         log_error "No se pudo obtener la dirección del contrato EUR"
         exit 1
     fi
     
     # 3. Actualizar variables de entorno
+    log_info "Llamando update_env_file con EUR=$EUR_ADDRESS y EURX=${EURX_ADDRESS:-'(vacío)'}" >&2
     update_env_file "$EUR_ADDRESS" "$EURX_ADDRESS"
     
     # 4. Instalar dependencias
