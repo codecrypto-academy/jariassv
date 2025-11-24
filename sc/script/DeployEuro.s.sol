@@ -35,9 +35,9 @@ contract DeployEuroScript is Script {
         
         // Verificar que el deployer sea la cuenta 0 de Anvil
         if (deployer == ANVIL_ACCOUNT_0) {
-            console.log("✅ Tokens minteados correctamente a la cuenta 0 de Anvil");
+            console.log("[OK] Tokens minteados correctamente a la cuenta 0 de Anvil");
         } else {
-            console.log("⚠️  Deployer no es la cuenta 0 de Anvil");
+            console.log("[WARNING] Deployer no es la cuenta 0 de Anvil");
             console.log("   Considera usar la clave privada de Anvil para deployment");
         }
 
