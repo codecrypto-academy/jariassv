@@ -33,14 +33,17 @@ export function Web3Provider({ children }: { children: ReactNode }) {
       setLoading(true);
       setError(null);
 
-      let prov: ethers.providers.Provider;
-      let sig: ethers.Signer | null = null;
-      let acc: string | null = null;
-
-      // Para desarrollo local, siempre usar Anvil directamente
-      // Esto evita problemas con MetaMask que puede estar en otra red
-      console.log('Web3Context: Initializing provider for Anvil...');
-      prov = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
+      // Para desarrollo local, usar Anvil con Wallet (firmante) de la clave privada
+      // Esto evita problemas con MetaMask y permite firmar transacciones directamente
+      console.log('Web3Context: Initializing provider for Anvil with Wallet signer...');
+      
+      // Obtener la clave privada de Anvil desde variables de entorno
+      // Por defecto, usar la clave privada de la cuenta 0 de Anvil
+      const anvilPrivateKey = process.env.NEXT_PUBLIC_ANVIL_PRIVATE_KEY || 
+        '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
+      
+      // Crear provider de Anvil
+      const prov = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
       
       // Verificar que Anvil está respondiendo
       try {
@@ -59,18 +62,15 @@ export function Web3Provider({ children }: { children: ReactNode }) {
         throw new Error(`Cannot connect to Anvil at ${NETWORK_CONFIG.rpcUrl}. Make sure Anvil is running.`);
       }
       
-      const accounts = await prov.listAccounts();
-      console.log('Web3Context: Anvil accounts:', accounts.length);
-      if (accounts.length > 0) {
-        sig = prov.getSigner(accounts[0]);
-        acc = accounts[0];
-        console.log('Web3Context: Using account:', acc);
-      } else {
-        console.warn('Web3Context: No accounts found in Anvil');
-      }
+      // Crear Wallet (firmante) con la clave privada de Anvil
+      const wallet = new ethers.Wallet(anvilPrivateKey, prov);
+      const acc = wallet.address;
+      
+      console.log('Web3Context: Using Wallet signer with account:', acc);
+      console.log('Web3Context: Wallet can sign transactions without MetaMask');
 
       setProvider(prov);
-      setSigner(sig);
+      setSigner(wallet);
       setAccount(acc);
     } catch (err: any) {
       console.error('Error initializing provider:', err);
@@ -85,9 +85,14 @@ export function Web3Provider({ children }: { children: ReactNode }) {
       setLoading(true);
       setError(null);
 
-      // Para desarrollo local, siempre usar Anvil
-      // No necesitamos MetaMask para desarrollo local
-      console.log('Web3Context: connect() called - using Anvil');
+      // Para desarrollo local, usar Anvil con Wallet (firmante)
+      // No necesitamos MetaMask, usamos la clave privada directamente
+      console.log('Web3Context: connect() called - using Anvil with Wallet signer');
+      
+      // Obtener la clave privada de Anvil desde variables de entorno
+      const anvilPrivateKey = process.env.NEXT_PUBLIC_ANVIL_PRIVATE_KEY || 
+        '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
+      
       const prov = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
       
       // Verificar que Anvil está respondiendo
@@ -96,18 +101,14 @@ export function Web3Provider({ children }: { children: ReactNode }) {
         throw new Error(`Anvil is on wrong network. Expected ${NETWORK_CONFIG.chainId}, got ${network.chainId}`);
       }
       
-      const accounts = await prov.listAccounts();
-      if (accounts.length === 0) {
-        throw new Error('No accounts found in Anvil');
-      }
-
-      const sig = prov.getSigner(accounts[0]);
-      const acc = accounts[0];
+      // Crear Wallet (firmante) con la clave privada
+      const wallet = new ethers.Wallet(anvilPrivateKey, prov);
+      const acc = wallet.address;
 
       setProvider(prov);
-      setSigner(sig);
+      setSigner(wallet);
       setAccount(acc);
-      console.log('Web3Context: Connected to Anvil with account:', acc);
+      console.log('Web3Context: Connected to Anvil with Wallet signer, account:', acc);
     } catch (err: any) {
       console.error('Error connecting to Anvil:', err);
       setError(err.message || 'Failed to connect to Anvil. Make sure Anvil is running.');
