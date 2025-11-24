@@ -42,8 +42,24 @@ export default function Dashboard() {
         throw new Error('EUR contract address not configured. Please run the deployment script first.');
       }
 
+      console.log('Dashboard: EUR Address from config:', CONTRACT_ADDRESSES.EUR);
+      console.log('Dashboard: Provider:', provider.constructor.name);
+      console.log('Dashboard: RPC URL:', NETWORK_CONFIG.rpcUrl);
+
       // Verificar que el contrato existe antes de intentar llamar a sus métodos
-      const contractCode = await provider.getCode(CONTRACT_ADDRESSES.EUR);
+      let contractCode: string;
+      try {
+        contractCode = await provider.getCode(CONTRACT_ADDRESSES.EUR);
+        console.log('Dashboard: Contract code length:', contractCode?.length || 0);
+      } catch (err: any) {
+        console.error('Dashboard: Error getting contract code:', err);
+        throw new Error(
+          `Failed to check EUR contract at address ${CONTRACT_ADDRESSES.EUR}. ` +
+          `Error: ${err.message}. ` +
+          `Make sure Anvil is running on ${NETWORK_CONFIG.rpcUrl}`
+        );
+      }
+
       if (!contractCode || contractCode === '0x' || contractCode === '0x0') {
         throw new Error(
           `EUR contract does not exist at address ${CONTRACT_ADDRESSES.EUR}. ` +
@@ -52,16 +68,19 @@ export default function Dashboard() {
       }
 
       const EUR = getEURContract(provider);
+      console.log('Dashboard: EUR contract instance created at:', EUR.address);
       
       // Intentar obtener información del contrato EUR con manejo de errores
       let name, symbol, decimals, totalSupply;
       try {
+        console.log('Dashboard: Calling contract methods...');
         [name, symbol, decimals, totalSupply] = await Promise.all([
           EUR.name(),
           EUR.symbol(),
           EUR.decimals(),
           EUR.totalSupply(),
         ]);
+        console.log('Dashboard: Contract info retrieved:', { name, symbol, decimals, totalSupply: totalSupply.toString() });
       } catch (err: any) {
         // Si hay error de bloque fuera de rango, intentar con llamadas individuales
         if (err.message?.includes('BlockOutOfRangeError') || 
