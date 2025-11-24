@@ -280,11 +280,44 @@ create_eurx() {
             log_warning "No se pudo aprobar EUR al factory" >&2
         }
         
+        # Verificar que el contrato EUR existe y tiene código
+        log_info "Verificando contrato EUR..." >&2
+        EUR_CODE=$(cast code "$eur_address" --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null || echo "")
+        if [ -z "$EUR_CODE" ] || [ "$EUR_CODE" = "0x" ]; then
+            log_error "El contrato EUR no existe o no tiene código en $eur_address" >&2
+            rm -f "$TEMP_OUTPUT"
+            echo ""
+            return
+        fi
+        
+        # Verificar que la aprobación se hizo correctamente
+        log_info "Verificando aprobación de EUR al factory..." >&2
+        ALLOWANCE=$(cast call "$eur_address" \
+            "allowance(address,address)(uint256)" \
+            "$(cast wallet address --private-key "$PRIVATE_KEY")" \
+            "$SUPER_TOKEN_FACTORY" \
+            --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null | grep -oE '[0-9]+' | head -n 1 || echo "0")
+        
+        if [ "$ALLOWANCE" = "0" ] || [ -z "$ALLOWANCE" ]; then
+            log_warning "La aprobación puede no haberse completado correctamente" >&2
+            log_info "Reintentando aprobación..." >&2
+            cast send "$eur_address" \
+                "approve(address,uint256)" \
+                "$SUPER_TOKEN_FACTORY" \
+                "$(cast --to-wei 1000000 ether)" \
+                --rpc-url "http://127.0.0.1:$ANVIL_PORT" \
+                --private-key "$PRIVATE_KEY" >/dev/null 2>&1 || true
+            sleep 1
+        fi
+        
         # Intentar crear el wrapper con la firma correcta
         # La firma correcta según la documentación de Superfluid es:
         # createERC20Wrapper(IERC20 underlyingToken, uint8 underlyingDecimals, string calldata name, string calldata symbol, uint8 upgradability)
         log_info "Llamando a createERC20Wrapper..." >&2
-        cast send "$SUPER_TOKEN_FACTORY" \
+        log_info "Parámetros: token=$eur_address, decimals=18, name='Super Euro', symbol='EURx', upgradability=1" >&2
+        
+        # Intentar primero con upgradability
+        if ! timeout 10 cast send "$SUPER_TOKEN_FACTORY" \
             "createERC20Wrapper(address,uint8,string,string,uint8)" \
             "$eur_address" \
             18 \
@@ -292,18 +325,37 @@ create_eurx() {
             "EURx" \
             1 \
             --rpc-url "http://127.0.0.1:$ANVIL_PORT" \
-            --private-key "$PRIVATE_KEY" > "$TEMP_OUTPUT" 2>&1 || {
+            --private-key "$PRIVATE_KEY" > "$TEMP_OUTPUT" 2>&1; then
             
-            log_warning "Error al crear EURx. Revisando detalles..." >&2
-            # Mostrar el error completo
+            log_warning "Error al crear EURx con upgradability. Intentando sin upgradability..." >&2
             cat "$TEMP_OUTPUT" >&2 || true
             
-            log_info "El EURx debe crearse desde el frontend usando el SDK de Superfluid." >&2
-            log_info "Ve a la página 'Create EURx' en la aplicación web." >&2
-            rm -f "$TEMP_OUTPUT"
-            echo ""
-            return
-        }
+            # Intentar sin upgradability
+            if ! timeout 10 cast send "$SUPER_TOKEN_FACTORY" \
+                "createERC20Wrapper(address,uint8,string,string)" \
+                "$eur_address" \
+                18 \
+                "Super Euro" \
+                "EURx" \
+                --rpc-url "http://127.0.0.1:$ANVIL_PORT" \
+                --private-key "$PRIVATE_KEY" > "$TEMP_OUTPUT" 2>&1; then
+                
+                log_error "Error al crear EURx. Detalles:" >&2
+                cat "$TEMP_OUTPUT" >&2 || true
+                
+                log_info "" >&2
+                log_info "El EURx debe crearse desde el frontend usando el SDK de Superfluid." >&2
+                log_info "Esto es más confiable porque el SDK maneja mejor los detalles del contrato." >&2
+                log_info "Pasos:" >&2
+                log_info "  1. Inicia el servidor: cd web && npm run dev" >&2
+                log_info "  2. Ve a http://localhost:3000/create-eurx" >&2
+                log_info "  3. Haz clic en 'Crear EURx Super Token'" >&2
+                log_info "  4. Copia la dirección generada y actualiza .env.local" >&2
+                rm -f "$TEMP_OUTPUT"
+                echo ""
+                return
+            fi
+        fi
         
         # Obtener el hash de la transacción
         TX_HASH=$(grep -oE '0x[a-fA-F0-9]{64}' "$TEMP_OUTPUT" 2>/dev/null | head -n 1 || echo "")
