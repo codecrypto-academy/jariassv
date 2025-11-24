@@ -3,7 +3,7 @@
 # Script de deployment completo para Superfluid EUR Streaming
 # Este script:
 # 1. Valida/reinicia Anvil
-# 2. Despliega el contrato EUR
+# 2. Despliega el contrato EUR y crea el Super Token EURx (usando DeployAll.s.sol)
 # 3. Configura variables de entorno
 # 4. Inicia el proyecto web
 
@@ -28,19 +28,19 @@ ENV_CONFIG_FILE="$PROJECT_ROOT/.env.anvil"
 
 # Funciones de utilidad
 log_info() {
-    echo -e "${BLUE}[INFO]${NC} $1"
+    echo -e "${BLUE}[INFO]${NC} $1" >&2
 }
 
 log_success() {
-    echo -e "${GREEN}[SUCCESS]${NC} $1"
+    echo -e "${GREEN}[SUCCESS]${NC} $1" >&2
 }
 
 log_warning() {
-    echo -e "${YELLOW}[WARNING]${NC} $1"
+    echo -e "${YELLOW}[WARNING]${NC} $1" >&2
 }
 
 log_error() {
-    echo -e "${RED}[ERROR]${NC} $1"
+    echo -e "${RED}[ERROR]${NC} $1" >&2
 }
 
 # Función para cargar configuración de fork
@@ -101,35 +101,24 @@ load_fork_config() {
                 fi
                 ;;
             4)
-                log_info "Continuando sin fork de mainnet"
-                ANVIL_FORK_URL=""
-                ;;
-            *)
-                log_warning "Opción inválida, continuando sin fork"
+                log_info "Saltando configuración de fork. Se usará Anvil sin fork."
                 ANVIL_FORK_URL=""
                 ;;
         esac
-
-        # Guardar configuración en archivo .env.anvil
+        
+        # Guardar en archivo .env.anvil
         if [ -n "$ANVIL_FORK_URL" ]; then
             printf "ANVIL_FORK_URL=%s\n" "$ANVIL_FORK_URL" > "$ENV_CONFIG_FILE"
-            log_success "Configuración guardada en .env.anvil"
-        else
-            printf "# ANVIL_FORK_URL=\n# Para usar fork de mainnet, descomenta y configura la URL\n" > "$ENV_CONFIG_FILE"
+            log_success "Configuración guardada en $ENV_CONFIG_FILE"
         fi
-    else
-        log_info "Continuando sin fork de mainnet (modo local)"
-        ANVIL_FORK_URL=""
     fi
 }
 
 # Función para verificar si Anvil está corriendo
 check_anvil() {
-    if lsof -Pi :$ANVIL_PORT -sTCP:LISTEN -t >/dev/null 2>&1 ; then
-        log_info "Anvil está corriendo en el puerto $ANVIL_PORT"
+    if lsof -Pi :$ANVIL_PORT -sTCP:LISTEN -t >/dev/null 2>&1; then
         return 0
     else
-        log_warning "Anvil no está corriendo en el puerto $ANVIL_PORT"
         return 1
     fi
 }
@@ -141,54 +130,42 @@ start_anvil() {
     # Cargar configuración de fork
     load_fork_config
     
-    # Matar cualquier proceso de Anvil existente
-    pkill -f "anvil.*$ANVIL_PORT" 2>/dev/null || true
-    sleep 2
+    # Construir comando de Anvil
+    ANVIL_CMD="anvil --chain-id $ANVIL_CHAIN_ID --port $ANVIL_PORT"
     
-    # Iniciar Anvil en background
     if [ -n "$ANVIL_FORK_URL" ]; then
         log_info "Iniciando Anvil con fork de mainnet..."
-        log_info "Fork URL: ${ANVIL_FORK_URL%%/*}...${ANVIL_FORK_URL##*/}" # Mostrar solo inicio y fin por seguridad
-        anvil --chain-id $ANVIL_CHAIN_ID --fork-url "$ANVIL_FORK_URL" > /tmp/anvil.log 2>&1 &
+        log_info "Fork URL: ${ANVIL_FORK_URL%%/*}...${ANVIL_FORK_URL##*/}"
+        ANVIL_CMD="$ANVIL_CMD --fork-url $ANVIL_FORK_URL"
     else
         log_warning "Iniciando Anvil sin fork (modo local)"
-        log_warning "Los contratos de Superfluid no estarán disponibles en modo local"
-        anvil --chain-id $ANVIL_CHAIN_ID > /tmp/anvil.log 2>&1 &
+        log_warning "Los contratos de Superfluid no estarán disponibles"
     fi
     
+    # Iniciar Anvil en background
+    $ANVIL_CMD > /dev/null 2>&1 &
     ANVIL_PID=$!
-    log_info "Anvil iniciado con PID: $ANVIL_PID"
     
     # Esperar a que Anvil esté listo
     log_info "Esperando a que Anvil esté listo..."
     for i in {1..30}; do
-        if check_anvil; then
-            log_success "Anvil está listo"
-            # Verificar que Anvil realmente responda
-            if curl -s -X POST -H "Content-Type: application/json" \
-                --data '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}' \
-                http://127.0.0.1:$ANVIL_PORT >/dev/null 2>&1; then
-                log_success "Anvil responde correctamente"
-                return 0
-            else
-                log_warning "Anvil está corriendo pero no responde, intentando de nuevo..."
-            fi
+        if curl -s -X POST -H "Content-Type: application/json" \
+            --data '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}' \
+            http://127.0.0.1:$ANVIL_PORT > /dev/null 2>&1; then
+            log_success "Anvil está corriendo (PID: $ANVIL_PID)"
+            return 0
         fi
         sleep 1
-        if [ $((i % 5)) -eq 0 ]; then
-            log_info "Esperando... ($i/30)"
-        fi
     done
     
     log_error "Anvil no respondió después de 30 segundos"
-    log_error "Revisa los logs en /tmp/anvil.log para más detalles"
     return 1
 }
 
-# Función para desplegar el contrato
-deploy_contract() {
-    # TODOS los logs deben ir a stderr (>&2) para que no se capturen cuando se hace EUR_ADDRESS=$(deploy_contract)
-    log_info "Desplegando contrato EUR..." >&2
+# Función para desplegar ambos contratos (EUR y EURx) usando DeployAll.s.sol
+deploy_all_contracts() {
+    # TODOS los logs deben ir a stderr (>&2) para que no se capturen cuando se captura el output
+    log_info "Desplegando contratos EUR y EURx..." >&2
     
     cd "$SC_DIR"
     
@@ -198,19 +175,27 @@ deploy_contract() {
         exit 1
     fi
     
+    # Verificar que el fork esté activo antes de intentar crear EURx
+    load_fork_config >&2
+    if [ -z "$ANVIL_FORK_URL" ]; then
+        log_warning "Fork de mainnet no está configurado. No se puede crear EURx automáticamente." >&2
+        log_info "Configura el fork ejecutando el script nuevamente y seleccionando la opción de fork." >&2
+        log_info "O crea EURx manualmente desde el frontend después del deployment." >&2
+    fi
+    
     # Exportar PRIVATE_KEY para el script
     export PRIVATE_KEY
     
-    # Desplegar el contrato
-    log_info "Ejecutando script de deployment..." >&2
+    # Desplegar ambos contratos
+    log_info "Ejecutando script DeployAll.s.sol (despliega EUR y crea EURx)..." >&2
     
     # Guardar output en archivo temporal para mejor parsing
     TEMP_OUTPUT=$(mktemp)
     
     # Ejecutar deployment y guardar output (redirigir stderr también)
-    log_info "Ejecutando: forge script script/DeployEuro.s.sol:DeployEuroScript --rpc-url http://127.0.0.1:$ANVIL_PORT --broadcast" >&2
+    log_info "Ejecutando: forge script script/DeployAll.s.sol:DeployAllScript --rpc-url http://127.0.0.1:$ANVIL_PORT --broadcast" >&2
     
-    if ! forge script script/DeployEuro.s.sol:DeployEuroScript \
+    if ! forge script script/DeployAll.s.sol:DeployAllScript \
         --rpc-url http://127.0.0.1:$ANVIL_PORT \
         --private-key $PRIVATE_KEY \
         --broadcast \
@@ -223,49 +208,54 @@ deploy_contract() {
     
     # Mostrar output relevante (sin todo el verbose) - redirigir a stderr para que no se mezcle
     log_info "Resultado del deployment:" >&2
-    grep -E "(Euro token deployed|Deployer|Total supply|deployed at)" "$TEMP_OUTPUT" 2>/dev/null | while IFS= read -r line; do
+    grep -E "(Euro token deployed|EURx|Deployer|Total supply|deployed at|created at|address)" "$TEMP_OUTPUT" 2>/dev/null | while IFS= read -r line; do
         printf "   %s\n" "$line" >&2
     done || true
     
-    # Extraer la dirección del contrato del output
+    # Extraer las direcciones de los contratos
     # Primero buscar en el broadcast folder (más confiable)
     BROADCAST_FILE=$(find "$SC_DIR/broadcast" -name "run-latest.json" 2>/dev/null | head -n 1)
+    local eur_address=""
+    local eurx_address=""
+    
     if [ -n "$BROADCAST_FILE" ]; then
-        log_info "Buscando dirección en broadcast file: $BROADCAST_FILE" >&2
+        log_info "Buscando direcciones en broadcast file: $BROADCAST_FILE" >&2
         # Buscar todas las direcciones de contratos desplegados
-        EUR_ADDRESS=$(grep -oE '"contractAddress"[[:space:]]*:[[:space:]]*"0x[a-fA-F0-9]{40}"' "$BROADCAST_FILE" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+        local all_addresses=($(grep -oE '"contractAddress"[[:space:]]*:[[:space:]]*"0x[a-fA-F0-9]{40}"' "$BROADCAST_FILE" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' || echo ""))
         
-        # Si hay múltiples contratos, buscar el que corresponde a Euro
-        if [ -z "$EUR_ADDRESS" ]; then
-            # Buscar por el nombre del contrato en el JSON
-            EUR_ADDRESS=$(grep -A 5 -B 5 "DeployEuroScript" "$BROADCAST_FILE" 2>/dev/null | grep -oE '"contractAddress"[[:space:]]*:[[:space:]]*"0x[a-fA-F0-9]{40}"' | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+        # La primera dirección debería ser EUR, la segunda EURx (si se creó)
+        if [ ${#all_addresses[@]} -ge 1 ]; then
+            eur_address="${all_addresses[0]}"
+        fi
+        if [ ${#all_addresses[@]} -ge 2 ]; then
+            eurx_address="${all_addresses[1]}"
         fi
     fi
     
     # Si no se encuentra en el broadcast file, buscar en el output
-    if [ -z "$EUR_ADDRESS" ]; then
-        log_info "Buscando dirección en output del script..." >&2
+    if [ -z "$eur_address" ]; then
+        log_info "Buscando direcciones en output del script..." >&2
         # Buscar la línea que dice "Euro token deployed at:"
-        EUR_ADDRESS=$(grep -i "Euro token deployed at:" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
-        
-        # Si aún no se encuentra, buscar cualquier dirección después de "deployed"
-        if [ -z "$EUR_ADDRESS" ]; then
-            EUR_ADDRESS=$(grep -i "deployed" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | tail -n 1 || echo "")
-        fi
+        eur_address=$(grep -i "Euro token deployed at:" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+    fi
+    
+    if [ -z "$eurx_address" ]; then
+        # Buscar la línea que dice "EURx Super Token created at:" o "EURx address:"
+        eurx_address=$(grep -iE "(EURx.*created at|EURx address:)" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
     fi
     
     # Limpiar archivo temporal
     rm -f "$TEMP_OUTPUT"
     
-    if [ -z "$EUR_ADDRESS" ]; then
+    if [ -z "$eur_address" ]; then
         log_error "No se pudo extraer la dirección del contrato EUR" >&2
         log_error "Revisa el output del deployment arriba" >&2
-        log_error "Verifica que el script DeployEuro.s.sol se ejecutó correctamente" >&2
+        log_error "Verifica que el script DeployAll.s.sol se ejecutó correctamente" >&2
         exit 1
     fi
     
-    # Verificar que el contrato realmente existe antes de continuar
-    log_info "Verificando que el contrato existe en $EUR_ADDRESS..." >&2
+    # Verificar que el contrato EUR realmente existe antes de continuar
+    log_info "Verificando que el contrato EUR existe en $eur_address..." >&2
     sleep 2  # Esperar a que se confirme
     
     local max_attempts=10
@@ -273,7 +263,7 @@ deploy_contract() {
     local contract_verified=false
     
     while [ $attempt -lt $max_attempts ]; do
-        CONTRACT_CODE=$(cast code "$EUR_ADDRESS" --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null || echo "")
+        CONTRACT_CODE=$(cast code "$eur_address" --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null || echo "")
         if [ -n "$CONTRACT_CODE" ] && [ "$CONTRACT_CODE" != "0x" ] && [ "$CONTRACT_CODE" != "0x0" ]; then
             contract_verified=true
             break
@@ -284,289 +274,59 @@ deploy_contract() {
     
     if [ "$contract_verified" = false ]; then
         log_error "El contrato EUR no se confirmó después de $max_attempts intentos" >&2
-        log_error "Dirección esperada: $EUR_ADDRESS" >&2
+        log_error "Dirección esperada: $eur_address" >&2
         log_error "Verifica que Anvil esté corriendo y que el deployment se completó" >&2
         exit 1
     fi
     
-    log_success "Contrato EUR desplegado y verificado en: $EUR_ADDRESS" >&2
-    # SOLO imprimir la dirección a stdout (sin ningún log)
-    printf "%s\n" "$EUR_ADDRESS"
-}
-
-# Función para crear el Super Token EURx
-create_eurx() {
-    local eur_address=$1
+    log_success "Contrato EUR desplegado y verificado en: $eur_address" >&2
     
-    # IMPORTANTE: Todos los logs deben ir a stderr (>&2) para que no se capturen cuando se hace EURX_ADDRESS=$(create_eurx)
-    # Verificar que el fork esté activo antes de intentar crear EURx
-    # Redirigir stderr temporalmente para evitar que load_fork_config contamine stdout
-    load_fork_config >&2
-    if [ -z "$ANVIL_FORK_URL" ]; then
-        log_warning "Fork de mainnet no está configurado. No se puede crear EURx automáticamente." >&2
-        log_info "Configura el fork ejecutando el script nuevamente y seleccionando la opción de fork." >&2
-        # Imprimir cadena vacía a stdout (sin logs)
-        printf ""
-        return
-    fi
-    
-    log_info "Intentando crear Super Token EURx..." >&2
-    log_warning "Nota: La creación automática de EURx puede fallar. Si falla, créalo desde el frontend." >&2
-    
-    # Intentar usar cast directamente
-    if command -v cast &> /dev/null; then
-        log_info "Intentando crear EURx usando cast..." >&2
-        
-        TEMP_OUTPUT=$(mktemp)
-        SUPER_TOKEN_FACTORY="0x0422689cc4087b6B7280e0a7e7F655200ec86Ae1"
-        
-        # Primero, aprobar el token EUR al factory
-        log_info "Aprobando EUR al SuperTokenFactory..." >&2
-        cast send "$eur_address" \
-            "approve(address,uint256)" \
-            "$SUPER_TOKEN_FACTORY" \
-            "$(cast --to-wei 1000000 ether)" \
-            --rpc-url "http://127.0.0.1:$ANVIL_PORT" \
-            --private-key "$PRIVATE_KEY" > "$TEMP_OUTPUT" 2>&1 || {
-            log_warning "No se pudo aprobar EUR al factory" >&2
-        }
-        
-        # Verificar que el contrato EUR existe y tiene código
-        # Esperar un poco para asegurar que el contrato esté confirmado
-        log_info "Verificando contrato EUR..." >&2
+    # Verificar EURx si se creó
+    if [ -n "$eurx_address" ]; then
+        log_info "Verificando que el contrato EURx existe en $eurx_address..." >&2
         sleep 2
         
-        # Intentar verificar el código del contrato con varios intentos
-        local max_attempts=5
-        local attempt=0
-        EUR_CODE=""
+        attempt=0
+        contract_verified=false
         
         while [ $attempt -lt $max_attempts ]; do
-            EUR_CODE=$(cast code "$eur_address" --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null || echo "")
-            if [ -n "$EUR_CODE" ] && [ "$EUR_CODE" != "0x" ] && [ "$EUR_CODE" != "0x0" ]; then
-                log_success "Contrato EUR verificado en $eur_address" >&2
+            CONTRACT_CODE=$(cast code "$eurx_address" --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null || echo "")
+            if [ -n "$CONTRACT_CODE" ] && [ "$CONTRACT_CODE" != "0x" ] && [ "$CONTRACT_CODE" != "0x0" ]; then
+                contract_verified=true
                 break
             fi
             attempt=$((attempt + 1))
-            if [ $attempt -lt $max_attempts ]; then
-                log_info "Esperando confirmación del contrato... (intento $attempt/$max_attempts)" >&2
-                sleep 1
-            fi
-        done
-        
-        if [ -z "$EUR_CODE" ] || [ "$EUR_CODE" = "0x" ] || [ "$EUR_CODE" = "0x0" ]; then
-            log_error "El contrato EUR no existe o no tiene código en $eur_address" >&2
-            log_error "Esto puede deberse a que el contrato aún no se ha confirmado." >&2
-            log_info "El EURx debe crearse desde el frontend después de que el contrato esté confirmado." >&2
-            rm -f "$TEMP_OUTPUT"
-            # Imprimir cadena vacía a stdout (sin logs)
-            printf ""
-            return
-        fi
-        
-        # Verificar que la aprobación se hizo correctamente
-        log_info "Verificando aprobación de EUR al factory..." >&2
-        ALLOWANCE=$(cast call "$eur_address" \
-            "allowance(address,address)(uint256)" \
-            "$(cast wallet address --private-key "$PRIVATE_KEY")" \
-            "$SUPER_TOKEN_FACTORY" \
-            --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null | grep -oE '[0-9]+' | head -n 1 || echo "0")
-        
-        if [ "$ALLOWANCE" = "0" ] || [ -z "$ALLOWANCE" ]; then
-            log_warning "La aprobación puede no haberse completado correctamente" >&2
-            log_info "Reintentando aprobación..." >&2
-            cast send "$eur_address" \
-                "approve(address,uint256)" \
-                "$SUPER_TOKEN_FACTORY" \
-                "$(cast --to-wei 1000000 ether)" \
-                --rpc-url "http://127.0.0.1:$ANVIL_PORT" \
-                --private-key "$PRIVATE_KEY" >/dev/null 2>&1 || true
             sleep 1
-        fi
-        
-        # Intentar crear el wrapper con la firma correcta
-        # La firma correcta según la documentación de Superfluid es:
-        # createERC20Wrapper(IERC20 underlyingToken, uint8 underlyingDecimals, string calldata name, string calldata symbol, uint8 upgradability)
-        log_info "Llamando a createERC20Wrapper..." >&2
-        log_info "Parámetros: token=$eur_address, decimals=18, name='Super Euro', symbol='EURx', upgradability=1" >&2
-        
-        # Intentar primero con upgradability
-        if ! timeout 10 cast send "$SUPER_TOKEN_FACTORY" \
-            "createERC20Wrapper(address,uint8,string,string,uint8)" \
-            "$eur_address" \
-            18 \
-            "Super Euro" \
-            "EURx" \
-            1 \
-            --rpc-url "http://127.0.0.1:$ANVIL_PORT" \
-            --private-key "$PRIVATE_KEY" > "$TEMP_OUTPUT" 2>&1; then
-            
-            log_warning "Error al crear EURx con upgradability. Intentando sin upgradability..." >&2
-            cat "$TEMP_OUTPUT" >&2 || true
-            
-            # Intentar sin upgradability
-            if ! timeout 10 cast send "$SUPER_TOKEN_FACTORY" \
-                "createERC20Wrapper(address,uint8,string,string)" \
-                "$eur_address" \
-                18 \
-                "Super Euro" \
-                "EURx" \
-                --rpc-url "http://127.0.0.1:$ANVIL_PORT" \
-                --private-key "$PRIVATE_KEY" > "$TEMP_OUTPUT" 2>&1; then
-                
-                log_error "Error al crear EURx. Detalles:" >&2
-                cat "$TEMP_OUTPUT" >&2 || true
-                
-                log_info "" >&2
-                log_info "El EURx debe crearse desde el frontend usando el SDK de Superfluid." >&2
-                log_info "Esto es más confiable porque el SDK maneja mejor los detalles del contrato." >&2
-                log_info "Pasos:" >&2
-                log_info "  1. Inicia el servidor: cd web && npm run dev" >&2
-                log_info "  2. Ve a http://localhost:3000/create-eurx" >&2
-                log_info "  3. Haz clic en 'Crear EURx Super Token'" >&2
-                log_info "  4. Copia la dirección generada y actualiza .env.local" >&2
-                rm -f "$TEMP_OUTPUT"
-                # Imprimir cadena vacía a stdout (sin logs)
-                printf ""
-                return
-            fi
-        fi
-        
-        # Obtener el hash de la transacción
-        TX_HASH=$(grep -oE '0x[a-fA-F0-9]{64}' "$TEMP_OUTPUT" 2>/dev/null | head -n 1 || echo "")
-        rm -f "$TEMP_OUTPUT"
-        
-        if [ -z "$TX_HASH" ]; then
-            log_warning "No se pudo obtener el hash de la transacción." >&2
-            log_info "Por favor, crea el EURx desde el frontend:" >&2
-            log_info "  1. Inicia el servidor web: cd web && npm run dev" >&2
-            log_info "  2. Ve a la página 'Create EURx' en el sidebar" >&2
-            log_info "  3. Haz clic en 'Crear EURx Super Token'" >&2
-            # Imprimir cadena vacía a stdout (sin logs)
-            printf ""
-            return
-        fi
-        
-        log_info "Transacción enviada. Hash: $TX_HASH" >&2
-        log_info "Esperando confirmación (máximo 5 segundos)..." >&2
-        
-        # Esperar a que la transacción sea minada (con timeout más corto)
-        local max_attempts=5
-        local attempt=0
-        local receipt_ready=false
-        
-        while [ $attempt -lt $max_attempts ]; do
-            if timeout 2 cast receipt "$TX_HASH" --rpc-url "http://127.0.0.1:$ANVIL_PORT" >/dev/null 2>&1; then
-                receipt_ready=true
-                break
-            fi
-            attempt=$((attempt + 1))
-            if [ $attempt -lt $max_attempts ]; then
-                sleep 1
-            fi
         done
         
-        if [ "$receipt_ready" = false ]; then
-            log_warning "No se pudo obtener el receipt después de $max_attempts intentos (timeout)." >&2
-            log_info "Intentando obtener dirección desde el factory directamente..." >&2
-            
-            # Intentar obtener desde el factory sin el receipt (con timeout)
-            EURX_ADDRESS=$(timeout 5 cast call "$SUPER_TOKEN_FACTORY" \
-                "getSuperToken(address)(address)" \
-                "$eur_address" \
-                --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null | \
-                grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
-            
-            if [ -n "$EURX_ADDRESS" ] && [ "$EURX_ADDRESS" != "0x0000000000000000000000000000000000000000" ]; then
-                log_success "EURx Super Token encontrado en factory: $EURX_ADDRESS" >&2
-                printf "%s\n" "$EURX_ADDRESS"
-                return
-            fi
-            
-            log_warning "No se pudo obtener la dirección automáticamente (timeout)." >&2
-            log_info "La transacción fue enviada (hash: $TX_HASH)" >&2
-            log_info "Puedes crear el EURx desde el frontend (más confiable)." >&2
-            # Imprimir cadena vacía a stdout (sin logs)
-            printf ""
-            return
-        fi
-        
-        log_info "Extrayendo dirección del EURx desde los eventos..." >&2
-        
-        # Obtener el receipt de la transacción usando cast (con timeout)
-        RECEIPT_OUTPUT=$(mktemp)
-        if ! timeout 5 cast receipt "$TX_HASH" --rpc-url "http://127.0.0.1:$ANVIL_PORT" > "$RECEIPT_OUTPUT" 2>&1; then
-            log_warning "No se pudo obtener el receipt de la transacción." >&2
-            rm -f "$RECEIPT_OUTPUT"
-            
-            # Intentar obtener desde el factory como fallback
-            EURX_ADDRESS=$(cast call "$SUPER_TOKEN_FACTORY" \
-                "getSuperToken(address)(address)" \
-                "$eur_address" \
-                --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null | \
-                grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
-            
-            if [ -n "$EURX_ADDRESS" ] && [ "$EURX_ADDRESS" != "0x0000000000000000000000000000000000000000" ]; then
-                log_success "EURx Super Token encontrado en factory: $EURX_ADDRESS" >&2
-                printf "%s\n" "$EURX_ADDRESS"
-                return
-            fi
-            
-            echo ""
-            return
-        fi
-        
-        # Buscar la dirección del EURx en los logs del receipt
-        # El evento SuperTokenCreated tiene la dirección del token como primer topic indexado
-        EURX_ADDRESS=$(grep -A 20 "logs" "$RECEIPT_OUTPUT" 2>/dev/null | \
-            grep -oE '0x[a-fA-F0-9]{40}' | \
-            grep -v "$eur_address" | grep -v "$SUPER_TOKEN_FACTORY" | \
-            grep -v "0x0000000000000000000000000000000000000000" | head -n 1 || echo "")
-        
-        rm -f "$RECEIPT_OUTPUT"
-        
-        # Si no encontramos en los logs, intentar obtener desde el factory (con timeout)
-        if [ -z "$EURX_ADDRESS" ]; then
-            log_info "No se encontró en logs, intentando obtener desde el factory..." >&2
-            EURX_ADDRESS=$(timeout 5 cast call "$SUPER_TOKEN_FACTORY" \
-                "getSuperToken(address)(address)" \
-                "$eur_address" \
-                --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null | \
-                grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
-        fi
-        
-        if [ -n "$EURX_ADDRESS" ] && [ "$EURX_ADDRESS" != "$eur_address" ] && [ "$EURX_ADDRESS" != "0x0000000000000000000000000000000000000000" ]; then
-            log_success "EURx Super Token creado en: $EURX_ADDRESS" >&2
-            printf "%s\n" "$EURX_ADDRESS"
+        if [ "$contract_verified" = true ]; then
+            log_success "Contrato EURx creado y verificado en: $eurx_address" >&2
         else
-            log_warning "No se pudo extraer la dirección de EURx automáticamente." >&2
-            log_info "La transacción fue enviada (hash: $TX_HASH) pero no se pudo obtener la dirección." >&2
-            log_info "Puedes:" >&2
-            log_info "  1. Verificar la transacción en Anvil" >&2
-            log_info "  2. Crear el EURx desde el frontend (más confiable)" >&2
-            log_info "  3. Usar: cast call $SUPER_TOKEN_FACTORY \"getSuperToken(address)(address)\" $eur_address --rpc-url http://127.0.0.1:$ANVIL_PORT" >&2
-            # Imprimir cadena vacía a stdout (sin logs)
-            printf ""
+            log_warning "EURx no se pudo verificar, pero puede existir. Revisa manualmente." >&2
+            eurx_address=""  # Limpiar si no se puede verificar
         fi
     else
-        log_warning "cast no está disponible." >&2
-        log_info "Por favor, crea el EURx desde el frontend usando el SDK de Superfluid." >&2
-        echo ""
+        log_warning "EURx no se creó automáticamente. Puede ser porque:" >&2
+        log_warning "  1. El fork de mainnet no está activo" >&2
+        log_warning "  2. Hubo un error en la creación" >&2
+        log_warning "  3. Puedes crearlo desde el frontend después" >&2
     fi
+    
+    # Imprimir ambas direcciones en formato: EUR_ADDRESS|EURX_ADDRESS
+    # Esto permite parsear fácilmente en la función main
+    printf "%s|%s\n" "$eur_address" "${eurx_address:-}"
 }
 
-
-# Función para crear/actualizar archivo .env
+# Función para actualizar archivo .env.local
 update_env_file() {
     local eur_address=$1
     local eurx_address=$2
     
     log_info "Actualizando archivo .env.local..." >&2
     
-    # Crear un archivo temporal limpio
-    local temp_file=$(mktemp)
+    # Crear archivo temporal
+    temp_file=$(mktemp)
     
-    # Escribir las variables de entorno directamente al archivo temporal
     # Usar printf para mayor control y evitar problemas con echo
     printf "# Superfluid EUR Streaming - Environment Variables\n" > "$temp_file"
     printf "# Generated by deploy.sh - %s\n\n" "$(date '+%Y-%m-%d %H:%M:%S')" >> "$temp_file"
@@ -603,98 +363,47 @@ update_env_file() {
                [[ ! "$line" =~ ^NEXT_PUBLIC_EUR_ADDRESS= ]] && \
                [[ ! "$line" =~ ^NEXT_PUBLIC_EURX_ADDRESS= ]] && \
                [[ ! "$line" =~ ^NEXT_PUBLIC_RPC_URL= ]] && \
-               [[ ! "$line" =~ ^NEXT_PUBLIC_ANVIL_PRIVATE_KEY= ]] && \
-               [[ "$line" =~ ^[A-Z_]+= ]]; then
+               [[ ! "$line" =~ ^NEXT_PUBLIC_ANVIL_PRIVATE_KEY= ]]; then
                 printf "%s\n" "$line" >> "$temp_file"
             fi
         done < "$ENV_FILE"
     fi
     
-    # Mover el archivo temporal al archivo final
+    # Mover archivo temporal al destino
     mv "$temp_file" "$ENV_FILE"
-    
-    log_success "Archivo .env.local actualizado correctamente" >&2
-    log_info "Variables configuradas:" >&2
-    printf "   NEXT_PUBLIC_EUR_ADDRESS=%s\n" "$eur_address" >&2
-    if [ -n "$eurx_address" ]; then
-        printf "   NEXT_PUBLIC_EURX_ADDRESS=%s\n" "$eurx_address" >&2
-    else
-        printf "   NEXT_PUBLIC_EURX_ADDRESS=(vacío - crear manualmente)\n" >&2
-    fi
-    printf "   NEXT_PUBLIC_RPC_URL=http://127.0.0.1:%s\n" "$ANVIL_PORT" >&2
-    printf "   NEXT_PUBLIC_ANVIL_PRIVATE_KEY=%s\n" "$PRIVATE_KEY" >&2
-    
-    # También actualizar el archivo de configuración web3.ts
-    update_web3_config "$eur_address"
+    log_success "Archivo .env.local actualizado" >&2
 }
 
-# Función para actualizar web3.ts con la dirección del contrato
-update_web3_config() {
-    local eur_address=$1
-    local web3_config="$WEB_DIR/src/config/web3.ts"
-    
-    log_info "Actualizando web3.ts con la dirección del contrato..." >&2
-    
-    if [ -f "$web3_config" ]; then
-        # Actualizar la dirección EUR en el archivo usando un método más robusto
-        if grep -q "EUR: process.env.NEXT_PUBLIC_EUR_ADDRESS" "$web3_config"; then
-            # Usar perl si está disponible, sino usar sed con delimitador diferente
-            if command -v perl &> /dev/null; then
-                perl -i -pe "s|EUR: process\.env\.NEXT_PUBLIC_EUR_ADDRESS \|\| '[^']*'|EUR: process.env.NEXT_PUBLIC_EUR_ADDRESS || '$eur_address'|" "$web3_config" 2>/dev/null
-            else
-                # Usar sed con delimitador @ para evitar problemas con caracteres especiales
-                sed -i.bak "s@EUR: process.env.NEXT_PUBLIC_EUR_ADDRESS || '[^']*'@EUR: process.env.NEXT_PUBLIC_EUR_ADDRESS || '$eur_address'@" "$web3_config" 2>/dev/null
-                rm -f "$web3_config.bak" 2>/dev/null || true
-            fi
-            log_success "web3.ts actualizado" >&2
-        else
-            log_warning "No se encontró la línea EUR en web3.ts, usando solo variables de entorno" >&2
-        fi
-    else
-        log_warning "No se encontró web3.ts, se usará la variable de entorno" >&2
-    fi
-}
-
-# Función para instalar dependencias del frontend
+# Función para instalar dependencias
 install_dependencies() {
-    log_info "Verificando dependencias del frontend..."
+    log_info "Verificando dependencias..." >&2
     
-    cd "$WEB_DIR"
+    # Verificar dependencias de smart contracts
+    if [ ! -d "$SC_DIR/lib" ] || [ -z "$(ls -A $SC_DIR/lib 2>/dev/null)" ]; then
+        log_info "Instalando dependencias de smart contracts..." >&2
+        cd "$SC_DIR"
+        forge install >&2 || log_warning "Error instalando dependencias de Foundry" >&2
+    fi
     
-    if [ ! -d "node_modules" ]; then
-        log_info "Instalando dependencias de npm..."
-        npm install
-        log_success "Dependencias instaladas"
-    else
-        log_info "Dependencias ya instaladas"
+    # Verificar dependencias de web
+    if [ ! -d "$WEB_DIR/node_modules" ]; then
+        log_info "Instalando dependencias de web..." >&2
+        cd "$WEB_DIR"
+        npm install >&2 || log_warning "Error instalando dependencias de npm" >&2
     fi
 }
 
-# Función para iniciar el proyecto web
+# Función para iniciar el servidor web
 start_web() {
-    log_info "Iniciando proyecto web..."
-    
+    log_info "Iniciando servidor web..." >&2
     cd "$WEB_DIR"
-    
-    # Verificar si Next.js ya está corriendo
-    if lsof -Pi :3000 -sTCP:LISTEN -t >/dev/null 2>&1 ; then
-        log_warning "El puerto 3000 ya está en uso. El servidor web puede estar corriendo."
-        log_info "Puedes acceder a http://localhost:3000"
-        return 0
-    fi
-    
-    log_info "Iniciando servidor de desarrollo de Next.js..."
-    log_success "El servidor web se iniciará en http://localhost:3000"
-    log_info "Presiona Ctrl+C para detener el servidor"
-    
-    # Iniciar en background y mostrar el log
     npm run dev
 }
 
 # Función principal
 main() {
-    log_info "=== Script de Deployment Superfluid EUR Streaming ==="
-    log_info "Directorio del proyecto: $PROJECT_ROOT"
+    log_info "=== Superfluid EUR Streaming - Deployment Script ==="
+    echo ""
     
     # 1. Verificar/Iniciar Anvil
     if ! check_anvil; then
@@ -704,27 +413,30 @@ main() {
     # Esperar un poco más para asegurar que Anvil esté completamente listo
     sleep 3
     
-    # 2. Desplegar contrato
-    EUR_ADDRESS=$(deploy_contract)
-    if [ -z "$EUR_ADDRESS" ]; then
-        log_error "Fallo en el deployment del contrato"
+    # 2. Desplegar ambos contratos (EUR y EURx) usando DeployAll.s.sol
+    log_info "Desplegando contratos EUR y EURx..." >&2
+    DEPLOYMENT_RESULT=$(deploy_all_contracts)
+    if [ -z "$DEPLOYMENT_RESULT" ]; then
+        log_error "Fallo en el deployment de los contratos"
         exit 1
     fi
     
-    # 3. Crear Super Token EURx
-    # Nota: create_eurx tiene timeouts internos, pero si se queda colgado, 
-    # el usuario puede cancelar con Ctrl+C y crear EURx desde el frontend
-    log_info "Intentando crear EURx (esto puede tomar unos segundos o fallar)..." >&2
-    log_info "Si se queda colgado, presiona Ctrl+C y crea EURx desde el frontend." >&2
-    EURX_ADDRESS=$(create_eurx "$EUR_ADDRESS" || echo "")
+    # Parsear el resultado (formato: EUR_ADDRESS|EURX_ADDRESS)
+    EUR_ADDRESS=$(echo "$DEPLOYMENT_RESULT" | cut -d'|' -f1)
+    EURX_ADDRESS=$(echo "$DEPLOYMENT_RESULT" | cut -d'|' -f2)
     
-    # 4. Actualizar variables de entorno
+    if [ -z "$EUR_ADDRESS" ]; then
+        log_error "No se pudo obtener la dirección del contrato EUR"
+        exit 1
+    fi
+    
+    # 3. Actualizar variables de entorno
     update_env_file "$EUR_ADDRESS" "$EURX_ADDRESS"
     
-    # 5. Instalar dependencias
+    # 4. Instalar dependencias
     install_dependencies
     
-    # 6. Mostrar resumen
+    # 5. Mostrar resumen
     echo ""
     log_success "=== Deployment Completado ==="
     echo ""
@@ -752,7 +464,7 @@ main() {
     echo "   • Variables de entorno: $ENV_FILE"
     echo ""
     
-    # 7. Iniciar web si se solicita
+    # 6. Iniciar web si se solicita
     if [[ "$1" == "--start-web" ]] || [[ "$1" == "-w" ]]; then
         echo ""
         start_web
@@ -767,3 +479,4 @@ main() {
 
 # Ejecutar función principal
 main "$@"
+
