@@ -37,21 +37,36 @@ export function Web3Provider({ children }: { children: ReactNode }) {
       let sig: ethers.Signer | null = null;
       let acc: string | null = null;
 
-      if (typeof window.ethereum !== 'undefined') {
-        prov = new ethers.providers.Web3Provider(window.ethereum);
-        const accounts = await (prov as ethers.providers.Web3Provider).listAccounts();
-        if (accounts.length > 0) {
-          sig = prov.getSigner();
-          acc = accounts[0];
+      // Para desarrollo local, siempre usar Anvil directamente
+      // Esto evita problemas con MetaMask que puede estar en otra red
+      console.log('Web3Context: Initializing provider for Anvil...');
+      prov = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
+      
+      // Verificar que Anvil está respondiendo
+      try {
+        const network = await prov.getNetwork();
+        console.log('Web3Context: Anvil network:', {
+          chainId: network.chainId,
+          name: network.name,
+          expectedChainId: NETWORK_CONFIG.chainId
+        });
+        
+        if (network.chainId !== NETWORK_CONFIG.chainId) {
+          console.warn(`Web3Context: Chain ID mismatch. Expected ${NETWORK_CONFIG.chainId}, got ${network.chainId}`);
         }
+      } catch (err) {
+        console.error('Web3Context: Error getting network from Anvil:', err);
+        throw new Error(`Cannot connect to Anvil at ${NETWORK_CONFIG.rpcUrl}. Make sure Anvil is running.`);
+      }
+      
+      const accounts = await prov.listAccounts();
+      console.log('Web3Context: Anvil accounts:', accounts.length);
+      if (accounts.length > 0) {
+        sig = prov.getSigner(accounts[0]);
+        acc = accounts[0];
+        console.log('Web3Context: Using account:', acc);
       } else {
-        // Fallback a provider local (Anvil)
-        prov = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
-        const accounts = await prov.listAccounts();
-        if (accounts.length > 0) {
-          sig = prov.getSigner(accounts[0]);
-          acc = accounts[0];
-        }
+        console.warn('Web3Context: No accounts found in Anvil');
       }
 
       setProvider(prov);
@@ -70,41 +85,32 @@ export function Web3Provider({ children }: { children: ReactNode }) {
       setLoading(true);
       setError(null);
 
-      if (typeof window.ethereum === 'undefined') {
-        throw new Error('MetaMask no está instalado');
+      // Para desarrollo local, siempre usar Anvil
+      // No necesitamos MetaMask para desarrollo local
+      console.log('Web3Context: connect() called - using Anvil');
+      const prov = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
+      
+      // Verificar que Anvil está respondiendo
+      const network = await prov.getNetwork();
+      if (network.chainId !== NETWORK_CONFIG.chainId) {
+        throw new Error(`Anvil is on wrong network. Expected ${NETWORK_CONFIG.chainId}, got ${network.chainId}`);
       }
-
-      const prov = new ethers.providers.Web3Provider(window.ethereum);
-      const accounts = await prov.send('eth_requestAccounts', []);
-
+      
+      const accounts = await prov.listAccounts();
       if (accounts.length === 0) {
-        throw new Error('No se pudo conectar a la wallet');
+        throw new Error('No accounts found in Anvil');
       }
 
-      const sig = prov.getSigner();
+      const sig = prov.getSigner(accounts[0]);
       const acc = accounts[0];
 
       setProvider(prov);
       setSigner(sig);
       setAccount(acc);
-
-      // Escuchar cambios de cuenta
-      window.ethereum.on('accountsChanged', (accounts: string[]) => {
-        if (accounts.length === 0) {
-          disconnect();
-        } else {
-          setAccount(accounts[0]);
-          setSigner(prov.getSigner());
-        }
-      });
-
-      // Escuchar cambios de red
-      window.ethereum.on('chainChanged', () => {
-        window.location.reload();
-      });
+      console.log('Web3Context: Connected to Anvil with account:', acc);
     } catch (err: any) {
-      console.error('Error connecting wallet:', err);
-      setError(err.message || 'Failed to connect wallet');
+      console.error('Error connecting to Anvil:', err);
+      setError(err.message || 'Failed to connect to Anvil. Make sure Anvil is running.');
     } finally {
       setLoading(false);
     }
