@@ -208,7 +208,13 @@ deploy_all_contracts() {
     
     # Mostrar output relevante (sin todo el verbose) - redirigir a stderr para que no se mezcle
     log_info "Resultado del deployment:" >&2
-    grep -E "(Euro token deployed|EURx|Deployer|Total supply|deployed at|created at|address)" "$TEMP_OUTPUT" 2>/dev/null | while IFS= read -r line; do
+    grep -E "(Euro token deployed|EURx|Deployer|Total supply|deployed at|created at|address|Summary)" "$TEMP_OUTPUT" 2>/dev/null | while IFS= read -r line; do
+        printf "   %s\n" "$line" >&2
+    done || true
+    
+    # Debug: mostrar líneas que contienen direcciones
+    log_info "Líneas con direcciones en el output:" >&2
+    grep -iE "(0x[a-fA-F0-9]{40})" "$TEMP_OUTPUT" 2>/dev/null | grep -E "(EUR|Euro|EURx|address|deployed|created)" | head -10 | while IFS= read -r line; do
         printf "   %s\n" "$line" >&2
     done || true
     
