@@ -64,6 +64,7 @@ export interface ContractInfo {
     decimals: number;
     totalSupply: string;
     balance: string;
+    owner?: string;
   };
   EURx: {
     address: string;
@@ -71,6 +72,7 @@ export interface ContractInfo {
     symbol: string;
     decimals: number;
     balance: string;
+    underlyingToken?: string;
   };
 }
 
