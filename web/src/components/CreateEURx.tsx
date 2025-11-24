@@ -5,6 +5,7 @@ import { ethers } from 'ethers';
 import { Framework } from '@superfluid-finance/sdk-core';
 import { CONTRACT_ADDRESSES, SUPERFLUID_ADDRESSES, NETWORK_CONFIG } from '@/config/web3';
 import { useWeb3 } from '@/contexts/Web3Context';
+import { useTransaction } from '@/contexts/TransactionContext';
 
 export default function CreateEURx() {
   const { provider, signer, account, isConnected } = useWeb3();
@@ -185,9 +186,6 @@ export default function CreateEURx() {
       }
 
       // Solicitar confirmación antes de crear el Super Token
-      let createTx: ethers.ContractTransaction | null = null;
-      let txHash: string | null = null;
-
       const confirmed = await requestConfirmation({
         title: 'Confirmar Creación de EURx Super Token',
         description: 'Estás a punto de crear el Super Token EURx a partir del token EUR. Esta operación creará un nuevo contrato Super Token que puede usarse para streaming de dinero.',
@@ -199,6 +197,9 @@ export default function CreateEURx() {
         onConfirm: async () => {
           // Intentar crear el Super Token
           // upgradability: 0=None, 1=Semi-upgradable, 2=Full-upgradable
+          let createTx: ethers.ContractTransaction;
+          let txHash: string;
+          
           try {
             // Primero intentar con la firma completa (con upgradability)
             console.log('Attempting to create EURx with upgradability parameter...');
@@ -238,22 +239,15 @@ export default function CreateEURx() {
 
           console.log('Transaction sent, hash:', txHash);
           setStatus(`Transacción enviada: ${txHash}. Esperando confirmación...`);
-        },
-      });
 
-      if (!confirmed || !createTx || !txHash) {
-        setError('Creación de EURx cancelada por el usuario');
-        return;
-      }
+          const receipt = await createTx.wait();
+          console.log('Transaction receipt:', receipt);
+          console.log('Transaction logs:', receipt.logs);
 
-      const receipt = await createTx.wait();
-      console.log('Transaction receipt:', receipt);
-      console.log('Transaction logs:', receipt.logs);
+          setStatus('Buscando dirección del EURx creado...');
 
-      setStatus('Buscando dirección del EURx creado...');
-
-      // Buscar el evento SuperTokenCreated para obtener la dirección
-      let newEurxAddress: string | null = null;
+          // Buscar el evento SuperTokenCreated para obtener la dirección
+          let newEurxAddress: string | null = null;
 
       // Método 1: Parsear logs usando la interfaz del factory
       try {
@@ -387,12 +381,20 @@ export default function CreateEURx() {
         }
       }
 
-      if (newEurxAddress && newEurxAddress !== ethers.constants.AddressZero) {
-        setEurxAddress(newEurxAddress);
-        setStatus('¡EURx creado exitosamente!');
-        console.log('EURx created at:', newEurxAddress);
-      } else {
-        throw new Error('No se pudo obtener la dirección del EURx creado. Revisa la consola para más detalles.');
+          if (newEurxAddress && newEurxAddress !== ethers.constants.AddressZero) {
+            setEurxAddress(newEurxAddress);
+            setStatus('¡EURx creado exitosamente!');
+            console.log('EURx created at:', newEurxAddress);
+          } else {
+            throw new Error('No se pudo obtener la dirección del EURx creado. Revisa la consola para más detalles.');
+          }
+        },
+      });
+
+      if (!confirmed) {
+        setError('Creación de EURx cancelada por el usuario');
+        setLoading(false);
+        return;
       }
     } catch (err: any) {
       console.error('Error creating EURx:', err);
