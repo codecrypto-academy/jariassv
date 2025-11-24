@@ -268,6 +268,12 @@ deploy_all_contracts() {
         fi
     fi
     
+    # Verificar que EURx sea diferente de EUR
+    if [ -n "$eurx_address" ] && [ "$eurx_address" = "$eur_address" ]; then
+        log_warning "EURx tiene la misma dirección que EUR, esto es incorrecto. Limpiando EURx." >&2
+        eurx_address=""
+    fi
+    
     # Log de las direcciones encontradas
     log_info "Direcciones extraídas:" >&2
     log_info "  EUR: ${eur_address:-'(no encontrado)'}" >&2
