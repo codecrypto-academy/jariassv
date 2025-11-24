@@ -299,31 +299,83 @@ create_eurx() {
         fi
         
         log_info "Transacción enviada. Hash: $TX_HASH" >&2
-        log_info "Esperando confirmación y extrayendo dirección del EURx..." >&2
+        log_info "Esperando confirmación..." >&2
         
-        # Esperar a que la transacción sea minada
-        sleep 2
+        # Esperar a que la transacción sea minada (con timeout)
+        local max_attempts=10
+        local attempt=0
+        local receipt_ready=false
+        
+        while [ $attempt -lt $max_attempts ]; do
+            if cast receipt "$TX_HASH" --rpc-url "http://127.0.0.1:$ANVIL_PORT" >/dev/null 2>&1; then
+                receipt_ready=true
+                break
+            fi
+            attempt=$((attempt + 1))
+            sleep 1
+        done
+        
+        if [ "$receipt_ready" = false ]; then
+            log_warning "No se pudo obtener el receipt después de $max_attempts intentos." >&2
+            log_info "Intentando obtener dirección desde el factory directamente..." >&2
+            
+            # Intentar obtener desde el factory sin el receipt
+            EURX_ADDRESS=$(cast call "$SUPER_TOKEN_FACTORY" \
+                "getSuperToken(address)(address)" \
+                "$eur_address" \
+                --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null | \
+                grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+            
+            if [ -n "$EURX_ADDRESS" ] && [ "$EURX_ADDRESS" != "0x0000000000000000000000000000000000000000" ]; then
+                log_success "EURx Super Token encontrado en factory: $EURX_ADDRESS" >&2
+                printf "%s\n" "$EURX_ADDRESS"
+                return
+            fi
+            
+            log_warning "No se pudo obtener la dirección automáticamente." >&2
+            log_info "La transacción fue enviada (hash: $TX_HASH)" >&2
+            log_info "Puedes crear el EURx desde el frontend o verificar manualmente." >&2
+            echo ""
+            return
+        fi
+        
+        log_info "Extrayendo dirección del EURx desde los eventos..." >&2
         
         # Obtener el receipt de la transacción usando cast
         RECEIPT_OUTPUT=$(mktemp)
-        cast receipt "$TX_HASH" --rpc-url "http://127.0.0.1:$ANVIL_PORT" > "$RECEIPT_OUTPUT" 2>&1 || {
+        if ! cast receipt "$TX_HASH" --rpc-url "http://127.0.0.1:$ANVIL_PORT" > "$RECEIPT_OUTPUT" 2>&1; then
             log_warning "No se pudo obtener el receipt de la transacción." >&2
             rm -f "$RECEIPT_OUTPUT"
+            
+            # Intentar obtener desde el factory como fallback
+            EURX_ADDRESS=$(cast call "$SUPER_TOKEN_FACTORY" \
+                "getSuperToken(address)(address)" \
+                "$eur_address" \
+                --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null | \
+                grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+            
+            if [ -n "$EURX_ADDRESS" ] && [ "$EURX_ADDRESS" != "0x0000000000000000000000000000000000000000" ]; then
+                log_success "EURx Super Token encontrado en factory: $EURX_ADDRESS" >&2
+                printf "%s\n" "$EURX_ADDRESS"
+                return
+            fi
+            
             echo ""
             return
-        }
+        fi
         
         # Buscar la dirección del EURx en los logs del receipt
         # El evento SuperTokenCreated tiene la dirección del token como primer topic indexado
-        EURX_ADDRESS=$(cast receipt "$TX_HASH" --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null | \
-            grep -A 10 "logs" | grep -oE '0x[a-fA-F0-9]{40}' | \
-            grep -v "$eur_address" | grep -v "$SUPER_TOKEN_FACTORY" | head -n 1 || echo "")
+        EURX_ADDRESS=$(grep -A 20 "logs" "$RECEIPT_OUTPUT" 2>/dev/null | \
+            grep -oE '0x[a-fA-F0-9]{40}' | \
+            grep -v "$eur_address" | grep -v "$SUPER_TOKEN_FACTORY" | \
+            grep -v "0x0000000000000000000000000000000000000000" | head -n 1 || echo "")
         
         rm -f "$RECEIPT_OUTPUT"
         
         # Si no encontramos en los logs, intentar obtener desde el factory
         if [ -z "$EURX_ADDRESS" ]; then
-            log_info "Intentando obtener dirección desde el factory..." >&2
+            log_info "No se encontró en logs, intentando obtener desde el factory..." >&2
             EURX_ADDRESS=$(cast call "$SUPER_TOKEN_FACTORY" \
                 "getSuperToken(address)(address)" \
                 "$eur_address" \
