@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import './globals.css'
 import Layout from '@/components/Layout'
+import { Web3Provider } from '@/contexts/Web3Context'
+import { StreamsProvider } from '@/contexts/StreamsContext'
 
 export const metadata: Metadata = {
   title: 'Superfluid EUR Streaming',
@@ -15,7 +17,11 @@ export default function RootLayout({
   return (
     <html lang="es">
       <body>
-        <Layout>{children}</Layout>
+        <Web3Provider>
+          <StreamsProvider>
+            <Layout>{children}</Layout>
+          </StreamsProvider>
+        </Web3Provider>
       </body>
     </html>
   )

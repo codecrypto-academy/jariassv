@@ -1,0 +1,107 @@
+import { useState, useEffect } from 'react';
+import { ethers } from 'ethers';
+import { getEURContract, getEURxSuperToken } from '@/lib/superfluid';
+import { CONTRACT_ADDRESSES } from '@/config/web3';
+import { useWeb3 } from '@/contexts/Web3Context';
+import type { ContractInfo } from '@/types/contracts';
+
+export function useContractInfo() {
+  const { provider, account } = useWeb3();
+  const [contractInfo, setContractInfo] = useState<ContractInfo | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadContractInfo = async () => {
+    if (!provider) return;
+
+    try {
+      setLoading(true);
+      setError(null);
+
+      if (!CONTRACT_ADDRESSES.EUR) {
+        throw new Error('EUR contract address not configured');
+      }
+
+      const EUR = getEURContract(provider);
+      const [name, symbol, decimals, totalSupply] = await Promise.all([
+        EUR.name(),
+        EUR.symbol(),
+        EUR.decimals(),
+        EUR.totalSupply(),
+      ]);
+
+      let owner = 'N/A';
+      try {
+        owner = await EUR.owner();
+      } catch {
+        // El contrato puede no tener función owner pública
+      }
+
+      let balance = '0';
+      if (account) {
+        balance = ethers.utils.formatEther(await EUR.balanceOf(account));
+      }
+
+      let EURxInfo = {
+        address: CONTRACT_ADDRESSES.EURx || 'Not deployed',
+        name: 'Super Euro',
+        symbol: 'EURx',
+        decimals: 18,
+        balance: '0',
+        underlyingToken: CONTRACT_ADDRESSES.EUR,
+      };
+
+      if (CONTRACT_ADDRESSES.EURx) {
+        try {
+          const EURx = await getEURxSuperToken(provider);
+          EURxInfo.address = EURx.address;
+          EURxInfo.name = await EURx.name();
+          EURxInfo.symbol = await EURx.symbol();
+          EURxInfo.decimals = await EURx.decimals();
+
+          if (account) {
+            const EURxBalance = await EURx.balanceOf({
+              account: account,
+              providerOrSigner: provider,
+            });
+            EURxInfo.balance = ethers.utils.formatEther(EURxBalance);
+          }
+
+          try {
+            const underlyingToken = await EURx.underlyingToken();
+            EURxInfo.underlyingToken = underlyingToken;
+          } catch {
+            // Si no está disponible, usar el configurado
+          }
+        } catch (err) {
+          console.warn('EURx not available:', err);
+        }
+      }
+
+      setContractInfo({
+        EUR: {
+          address: CONTRACT_ADDRESSES.EUR,
+          name,
+          symbol,
+          decimals,
+          totalSupply: ethers.utils.formatEther(totalSupply),
+          balance,
+          owner,
+        },
+        EURx: EURxInfo,
+      });
+    } catch (err: any) {
+      console.error('Error loading contract info:', err);
+      setError(err.message || 'Failed to load contract information');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadContractInfo();
+  }, [provider, account]);
+
+  return { contractInfo, loading, error, refresh: loadContractInfo };
+}
+
