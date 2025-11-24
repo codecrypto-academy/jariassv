@@ -2,50 +2,35 @@
 
 import { useEffect, useState } from 'react';
 import { ethers } from 'ethers';
+import { useWeb3 } from '@/contexts/Web3Context';
 
 export default function Header() {
-  const [account, setAccount] = useState<string | null>(null);
+  const { provider, account, isConnected, connect, loading } = useWeb3();
   const [balance, setBalance] = useState<string>('0');
-  const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
-    connectWallet();
-  }, []);
+    if (provider && account) {
+      updateBalance();
+    }
+  }, [provider, account]);
 
-  const connectWallet = async () => {
-    if (typeof window.ethereum !== 'undefined') {
-      try {
-        const provider = new ethers.providers.Web3Provider(window.ethereum);
-        const accounts = await provider.send('eth_requestAccounts', []);
-        
-        if (accounts.length > 0) {
-          setAccount(accounts[0]);
-          setIsConnected(true);
-          
-          // Obtener balance
-          const balance = await provider.getBalance(accounts[0]);
-          setBalance(ethers.utils.formatEther(balance));
-        }
-      } catch (error) {
-        console.error('Error connecting wallet:', error);
-      }
-    } else {
-      // Para desarrollo local con Anvil, usar provider directo
-      try {
-        const provider = new ethers.providers.JsonRpcProvider('http://127.0.0.1:8545');
-        const accounts = await provider.listAccounts();
-        
-        if (accounts.length > 0) {
-          const defaultAccount = accounts[0];
-          setAccount(defaultAccount);
-          setIsConnected(true);
-          
-          const balance = await provider.getBalance(defaultAccount);
-          setBalance(ethers.utils.formatEther(balance));
-        }
-      } catch (error) {
-        console.error('Error connecting to local node:', error);
-      }
+  const updateBalance = async () => {
+    if (!provider || !account) return;
+    
+    try {
+      const balance = await provider.getBalance(account);
+      setBalance(ethers.utils.formatEther(balance));
+    } catch (error) {
+      console.error('Error getting balance:', error);
+    }
+  };
+
+  const handleConnect = async () => {
+    try {
+      await connect();
+      // El balance se actualizará automáticamente cuando account cambie
+    } catch (error) {
+      console.error('Error connecting:', error);
     }
   };
 
@@ -90,4 +75,3 @@ export default function Header() {
     </header>
   );
 }
-
