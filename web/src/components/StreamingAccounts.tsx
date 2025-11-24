@@ -4,19 +4,15 @@ import { useEffect, useState } from 'react';
 import { ethers } from 'ethers';
 import { getFlow, getRealtimeBalance, deleteFlow, updateFlow } from '@/lib/superfluid';
 import { getAllFlowsFromEvents } from '@/lib/streams';
-import { CONTRACT_ADDRESSES, NETWORK_CONFIG, DEFAULT_FLOW_RATE } from '@/config/web3';
+import { CONTRACT_ADDRESSES, DEFAULT_FLOW_RATE } from '@/config/web3';
+import { useWeb3 } from '@/contexts/Web3Context';
 import type { StreamData } from '@/types/contracts';
 
 export default function StreamingAccounts() {
+  const { provider, signer, account } = useWeb3();
   const [streams, setStreams] = useState<StreamData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [account, setAccount] = useState<string | null>(null);
-  const [provider, setProvider] = useState<ethers.providers.Provider | null>(null);
-
-  useEffect(() => {
-    initializeProvider();
-  }, []);
 
   useEffect(() => {
     if (provider && account) {
@@ -26,33 +22,6 @@ export default function StreamingAccounts() {
       return () => clearInterval(interval);
     }
   }, [provider, account]);
-
-  const initializeProvider = async () => {
-    try {
-      let prov: ethers.providers.Provider;
-      let acc: string | null = null;
-
-      if (typeof window.ethereum !== 'undefined') {
-        prov = new ethers.providers.Web3Provider(window.ethereum);
-        const accounts = await (prov as ethers.providers.Web3Provider).listAccounts();
-        if (accounts.length > 0) {
-          acc = accounts[0];
-        }
-      } else {
-        prov = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
-        const accounts = await prov.listAccounts();
-        if (accounts.length > 0) {
-          acc = accounts[0];
-        }
-      }
-
-      setProvider(prov);
-      setAccount(acc);
-    } catch (err: any) {
-      console.error('Error initializing provider:', err);
-      setError(err.message || 'Failed to initialize provider');
-    }
-  };
 
   const loadStreams = async () => {
     if (!provider || !account) return;
@@ -73,18 +42,15 @@ export default function StreamingAccounts() {
   };
 
   const handlePauseStream = async (receiver: string) => {
-    if (!provider || !account) return;
+    if (!signer || !account) {
+      alert('Please connect a wallet to pause streams');
+      return;
+    }
 
     try {
-      if (typeof window.ethereum !== 'undefined') {
-        const signer = new ethers.providers.Web3Provider(window.ethereum).getSigner();
-        const tx = await deleteFlow(signer, receiver);
-        await tx.wait();
-        await loadStreams();
-      } else {
-        // Para desarrollo local, necesitarías un signer
-        alert('Please connect a wallet to pause streams');
-      }
+      const tx = await deleteFlow(signer, receiver);
+      await tx.wait();
+      await loadStreams();
     } catch (err: any) {
       console.error('Error pausing stream:', err);
       alert(`Error: ${err.message}`);

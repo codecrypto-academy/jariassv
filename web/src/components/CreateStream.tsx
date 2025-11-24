@@ -1,56 +1,20 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { ethers } from 'ethers';
 import { createFlow, calculateFlowRate } from '@/lib/superfluid';
-import { CONTRACT_ADDRESSES, NETWORK_CONFIG, DEFAULT_FLOW_RATE } from '@/config/web3';
+import { CONTRACT_ADDRESSES, DEFAULT_FLOW_RATE } from '@/config/web3';
+import { useWeb3 } from '@/contexts/Web3Context';
 import { useRouter } from 'next/navigation';
 
 export default function CreateStream() {
   const router = useRouter();
+  const { signer, account } = useWeb3();
   const [receiver, setReceiver] = useState('');
   const [flowRate, setFlowRate] = useState(DEFAULT_FLOW_RATE.EUR_PER_MONTH.toString());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
-  const [account, setAccount] = useState<string | null>(null);
-  const [provider, setProvider] = useState<ethers.providers.Provider | null>(null);
-  const [signer, setSigner] = useState<ethers.Signer | null>(null);
-
-  useEffect(() => {
-    initializeProvider();
-  }, []);
-
-  const initializeProvider = async () => {
-    try {
-      let prov: ethers.providers.Provider;
-      let sig: ethers.Signer | null = null;
-      let acc: string | null = null;
-
-      if (typeof window.ethereum !== 'undefined') {
-        prov = new ethers.providers.Web3Provider(window.ethereum);
-        const accounts = await (prov as ethers.providers.Web3Provider).send('eth_requestAccounts', []);
-        if (accounts.length > 0) {
-          sig = prov.getSigner();
-          acc = accounts[0];
-        }
-      } else {
-        prov = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
-        const accounts = await prov.listAccounts();
-        if (accounts.length > 0) {
-          sig = prov.getSigner(accounts[0]);
-          acc = accounts[0];
-        }
-      }
-
-      setProvider(prov);
-      setSigner(sig);
-      setAccount(acc);
-    } catch (err: any) {
-      console.error('Error initializing provider:', err);
-      setError(err.message || 'Failed to initialize provider');
-    }
-  };
 
   const validateAddress = (address: string): boolean => {
     try {

@@ -30,21 +30,8 @@ export default function Dashboard() {
       setLoading(true);
       setError(null);
 
-      // Usar el provider del contexto, pero asegurarse de que apunte a Anvil
-      // Si el provider es de MetaMask, verificar que esté en la red correcta
-      let provider: ethers.providers.Provider = contextProvider;
-      
-      // Si es un Web3Provider (MetaMask), verificar la red
-      if (provider instanceof ethers.providers.Web3Provider) {
-        const network = await provider.getNetwork();
-        console.log('Dashboard: MetaMask network:', network.chainId);
-        if (network.chainId !== NETWORK_CONFIG.chainId) {
-          console.warn(`Dashboard: MetaMask is on chain ${network.chainId}, but we need ${NETWORK_CONFIG.chainId}`);
-          // Usar provider de Anvil directamente en lugar de MetaMask
-          provider = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
-          console.log('Dashboard: Using Anvil provider instead of MetaMask');
-        }
-      }
+      // Usar el provider del contexto (ya es Anvil con Wallet signer)
+      const provider = contextProvider;
 
       // Obtener información del contrato EUR
       if (!CONTRACT_ADDRESSES.EUR) {

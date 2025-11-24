@@ -4,38 +4,31 @@ import { useEffect, useState } from 'react';
 import { ethers } from 'ethers';
 import { getEURContract, getEURxSuperToken, getSuperfluidFramework } from '@/lib/superfluid';
 import { CONTRACT_ADDRESSES, SUPERFLUID_ADDRESSES, NETWORK_CONFIG } from '@/config/web3';
+import { useWeb3 } from '@/contexts/Web3Context';
 import type { ContractInfo } from '@/types/contracts';
 
 export default function ContractInfo() {
+  const { provider, account } = useWeb3();
   const [contractInfo, setContractInfo] = useState<ContractInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [account, setAccount] = useState<string | null>(null);
 
   useEffect(() => {
-    loadContractInfo();
-  }, []);
+    if (provider) {
+      loadContractInfo();
+    }
+  }, [provider, account]);
 
   const loadContractInfo = async () => {
+    if (!provider) {
+      setError('Provider not available. Please wait for connection.');
+      setLoading(false);
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
-
-      // Conectar al provider
-      let provider: ethers.providers.Provider;
-      if (typeof window.ethereum !== 'undefined') {
-        provider = new ethers.providers.Web3Provider(window.ethereum);
-        const accounts = await (provider as ethers.providers.Web3Provider).listAccounts();
-        if (accounts.length > 0) {
-          setAccount(accounts[0]);
-        }
-      } else {
-        provider = new ethers.providers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl);
-        const accounts = await provider.listAccounts();
-        if (accounts.length > 0) {
-          setAccount(accounts[0]);
-        }
-      }
 
       // Obtener información del contrato EUR
       if (!CONTRACT_ADDRESSES.EUR) {
