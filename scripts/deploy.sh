@@ -330,6 +330,12 @@ update_env_file() {
     fi
     printf "NEXT_PUBLIC_RPC_URL=http://127.0.0.1:%s\n" "$ANVIL_PORT" >> "$temp_file"
     
+    # Agregar clave privada de Anvil (cuenta 0 por defecto)
+    # Solo para desarrollo local - NUNCA usar en producción
+    printf "\n# Clave privada de Anvil (solo para desarrollo local)\n" >> "$temp_file"
+    printf "# ⚠️  ADVERTENCIA: Esta clave es solo para desarrollo. NUNCA usar en producción.\n" >> "$temp_file"
+    printf "NEXT_PUBLIC_ANVIL_PRIVATE_KEY=%s\n" "$PRIVATE_KEY" >> "$temp_file"
+    
     # Si el archivo .env.local ya existe, preservar otras variables que no estamos actualizando
     if [ -f "$ENV_FILE" ]; then
         # Extraer variables que no estamos actualizando y agregarlas al final
@@ -360,6 +366,7 @@ update_env_file() {
         printf "   NEXT_PUBLIC_EURX_ADDRESS=(vacío - crear manualmente)\n" >&2
     fi
     printf "   NEXT_PUBLIC_RPC_URL=http://127.0.0.1:%s\n" "$ANVIL_PORT" >&2
+    printf "   NEXT_PUBLIC_ANVIL_PRIVATE_KEY=%s\n" "$PRIVATE_KEY" >&2
     
     # También actualizar el archivo de configuración web3.ts
     update_web3_config "$eur_address"
