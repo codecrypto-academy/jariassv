@@ -164,12 +164,24 @@ start_anvil() {
     for i in {1..30}; do
         if check_anvil; then
             log_success "Anvil está listo"
-            return 0
+            # Verificar que Anvil realmente responda
+            if curl -s -X POST -H "Content-Type: application/json" \
+                --data '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}' \
+                http://127.0.0.1:$ANVIL_PORT >/dev/null 2>&1; then
+                log_success "Anvil responde correctamente"
+                return 0
+            else
+                log_warning "Anvil está corriendo pero no responde, intentando de nuevo..."
+            fi
         fi
         sleep 1
+        if [ $((i % 5)) -eq 0 ]; then
+            log_info "Esperando... ($i/30)"
+        fi
     done
     
     log_error "Anvil no respondió después de 30 segundos"
+    log_error "Revisa los logs en /tmp/anvil.log para más detalles"
     return 1
 }
 
@@ -238,6 +250,15 @@ deploy_contract() {
 create_eurx() {
     local eur_address=$1
     
+    # Verificar que el fork esté activo antes de intentar crear EURx
+    load_fork_config
+    if [ -z "$ANVIL_FORK_URL" ]; then
+        log_warning "Fork de mainnet no está configurado. No se puede crear EURx automáticamente." >&2
+        log_info "Configura el fork ejecutando el script nuevamente y seleccionando la opción de fork." >&2
+        echo ""
+        return
+    fi
+    
     log_info "Intentando crear Super Token EURx..." >&2
     log_warning "Nota: La creación automática de EURx puede fallar. Si falla, créalo desde el frontend." >&2
     
@@ -299,28 +320,30 @@ create_eurx() {
         fi
         
         log_info "Transacción enviada. Hash: $TX_HASH" >&2
-        log_info "Esperando confirmación..." >&2
+        log_info "Esperando confirmación (máximo 5 segundos)..." >&2
         
-        # Esperar a que la transacción sea minada (con timeout)
-        local max_attempts=10
+        # Esperar a que la transacción sea minada (con timeout más corto)
+        local max_attempts=5
         local attempt=0
         local receipt_ready=false
         
         while [ $attempt -lt $max_attempts ]; do
-            if cast receipt "$TX_HASH" --rpc-url "http://127.0.0.1:$ANVIL_PORT" >/dev/null 2>&1; then
+            if timeout 2 cast receipt "$TX_HASH" --rpc-url "http://127.0.0.1:$ANVIL_PORT" >/dev/null 2>&1; then
                 receipt_ready=true
                 break
             fi
             attempt=$((attempt + 1))
-            sleep 1
+            if [ $attempt -lt $max_attempts ]; then
+                sleep 1
+            fi
         done
         
         if [ "$receipt_ready" = false ]; then
-            log_warning "No se pudo obtener el receipt después de $max_attempts intentos." >&2
+            log_warning "No se pudo obtener el receipt después de $max_attempts intentos (timeout)." >&2
             log_info "Intentando obtener dirección desde el factory directamente..." >&2
             
-            # Intentar obtener desde el factory sin el receipt
-            EURX_ADDRESS=$(cast call "$SUPER_TOKEN_FACTORY" \
+            # Intentar obtener desde el factory sin el receipt (con timeout)
+            EURX_ADDRESS=$(timeout 5 cast call "$SUPER_TOKEN_FACTORY" \
                 "getSuperToken(address)(address)" \
                 "$eur_address" \
                 --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null | \
@@ -332,18 +355,18 @@ create_eurx() {
                 return
             fi
             
-            log_warning "No se pudo obtener la dirección automáticamente." >&2
+            log_warning "No se pudo obtener la dirección automáticamente (timeout)." >&2
             log_info "La transacción fue enviada (hash: $TX_HASH)" >&2
-            log_info "Puedes crear el EURx desde el frontend o verificar manualmente." >&2
+            log_info "Puedes crear el EURx desde el frontend (más confiable)." >&2
             echo ""
             return
         fi
         
         log_info "Extrayendo dirección del EURx desde los eventos..." >&2
         
-        # Obtener el receipt de la transacción usando cast
+        # Obtener el receipt de la transacción usando cast (con timeout)
         RECEIPT_OUTPUT=$(mktemp)
-        if ! cast receipt "$TX_HASH" --rpc-url "http://127.0.0.1:$ANVIL_PORT" > "$RECEIPT_OUTPUT" 2>&1; then
+        if ! timeout 5 cast receipt "$TX_HASH" --rpc-url "http://127.0.0.1:$ANVIL_PORT" > "$RECEIPT_OUTPUT" 2>&1; then
             log_warning "No se pudo obtener el receipt de la transacción." >&2
             rm -f "$RECEIPT_OUTPUT"
             
@@ -373,10 +396,10 @@ create_eurx() {
         
         rm -f "$RECEIPT_OUTPUT"
         
-        # Si no encontramos en los logs, intentar obtener desde el factory
+        # Si no encontramos en los logs, intentar obtener desde el factory (con timeout)
         if [ -z "$EURX_ADDRESS" ]; then
             log_info "No se encontró en logs, intentando obtener desde el factory..." >&2
-            EURX_ADDRESS=$(cast call "$SUPER_TOKEN_FACTORY" \
+            EURX_ADDRESS=$(timeout 5 cast call "$SUPER_TOKEN_FACTORY" \
                 "getSuperToken(address)(address)" \
                 "$eur_address" \
                 --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null | \
@@ -550,8 +573,9 @@ main() {
         exit 1
     fi
     
-    # 3. Crear Super Token EURx
-    EURX_ADDRESS=$(create_eurx "$EUR_ADDRESS")
+    # 3. Crear Super Token EURx (con timeout para evitar que se quede colgado)
+    log_info "Intentando crear EURx (esto puede tomar unos segundos o fallar)..." >&2
+    EURX_ADDRESS=$(timeout 30 create_eurx "$EUR_ADDRESS" || echo "")
     
     # 4. Actualizar variables de entorno
     update_env_file "$EUR_ADDRESS" "$EURX_ADDRESS"
