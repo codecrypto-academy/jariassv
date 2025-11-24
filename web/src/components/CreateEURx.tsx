@@ -246,7 +246,7 @@ export default function CreateEURx() {
         for (const log of receipt.logs) {
           try {
             // Verificar si el log es del factory
-            if (log.address.toLowerCase() === SUPERFLUID_ADDRESSES.superTokenFactory.toLowerCase()) {
+            if (log.address.toLowerCase() === factoryAddress.toLowerCase()) {
               const parsedLog = eventInterface.parseLog(log);
               if (parsedLog && parsedLog.name === 'SuperTokenCreated') {
                 newEurxAddress = parsedLog.args.token;
@@ -267,7 +267,7 @@ export default function CreateEURx() {
         try {
           for (const log of receipt.logs) {
             try {
-              if (log.address.toLowerCase() === SUPERFLUID_ADDRESSES.superTokenFactory.toLowerCase()) {
+              if (log.address.toLowerCase() === factoryAddress.toLowerCase()) {
                 const parsedLog = factory.interface.parseLog(log);
                 if (parsedLog && parsedLog.name === 'SuperTokenCreated') {
                   // El primer argumento es el token address
@@ -340,7 +340,7 @@ export default function CreateEURx() {
         console.log('Trying to find new contract address in logs...');
         const knownAddresses = new Set([
           CONTRACT_ADDRESSES.EUR.toLowerCase(),
-          SUPERFLUID_ADDRESSES.superTokenFactory.toLowerCase(),
+          factoryAddress.toLowerCase(),
           SUPERFLUID_ADDRESSES.resolver.toLowerCase(),
           SUPERFLUID_ADDRESSES.host.toLowerCase(),
         ]);
