@@ -3,6 +3,7 @@ import './globals.css'
 import Layout from '@/components/Layout'
 import { Web3Provider } from '@/contexts/Web3Context'
 import { StreamsProvider } from '@/contexts/StreamsContext'
+import { ErrorBoundary } from '@/components/ErrorBoundary'
 
 export const metadata: Metadata = {
   title: 'Superfluid EUR Streaming',
@@ -17,11 +18,13 @@ export default function RootLayout({
   return (
     <html lang="es">
       <body>
-        <Web3Provider>
-          <StreamsProvider>
-            <Layout>{children}</Layout>
-          </StreamsProvider>
-        </Web3Provider>
+        <ErrorBoundary>
+          <Web3Provider>
+            <StreamsProvider>
+              <Layout>{children}</Layout>
+            </StreamsProvider>
+          </Web3Provider>
+        </ErrorBoundary>
       </body>
     </html>
   )
