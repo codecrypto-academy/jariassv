@@ -43,12 +43,29 @@ export default function Dashboard() {
       }
 
       const EUR = getEURContract(provider);
-      const [name, symbol, decimals, totalSupply] = await Promise.all([
-        EUR.name(),
-        EUR.symbol(),
-        EUR.decimals(),
-        EUR.totalSupply(),
-      ]);
+      
+      // Intentar obtener información del contrato EUR con manejo de errores
+      let name, symbol, decimals, totalSupply;
+      try {
+        [name, symbol, decimals, totalSupply] = await Promise.all([
+          EUR.name(),
+          EUR.symbol(),
+          EUR.decimals(),
+          EUR.totalSupply(),
+        ]);
+      } catch (err: any) {
+        // Si hay error de bloque fuera de rango, intentar con llamadas individuales
+        if (err.message?.includes('BlockOutOfRangeError') || 
+            err.message?.includes('block height')) {
+          console.warn('Block range error, trying individual calls:', err.message);
+          name = await EUR.name().catch(() => 'Euro');
+          symbol = await EUR.symbol().catch(() => 'EUR');
+          decimals = await EUR.decimals().catch(() => 18);
+          totalSupply = await EUR.totalSupply().catch(() => ethers.BigNumber.from(0));
+        } else {
+          throw err;
+        }
+      }
 
       let balance = '0';
       if (account) {
@@ -81,10 +98,14 @@ export default function Dashboard() {
           }
         } catch (err: any) {
           console.warn('EURx not available:', err);
-          // Si el error es sobre el fork, no lanzar error fatal, solo mostrar advertencia
-          if (err.message?.includes('Fork de mainnet')) {
+          // Manejar errores específicos de bloque fuera de rango
+          if (err.message?.includes('BlockOutOfRangeError') || 
+              err.message?.includes('block height') ||
+              err.message?.includes('Fork de mainnet') ||
+              err.code === 'CALL_EXCEPTION') {
             // Mantener información básica pero mostrar que requiere fork
             EURxInfo.address = CONTRACT_ADDRESSES.EURx;
+            console.warn('EURx info limited due to block range error. This is normal in forked environments.');
           }
         }
       }
