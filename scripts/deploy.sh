@@ -227,8 +227,18 @@ deploy_all_contracts() {
     # Buscar la línea que dice "Euro token deployed at:" o "Euro (EUR) address:"
     eur_address=$(grep -iE "(Euro token deployed at|Euro \(EUR\) address:)" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
     
+    # Si no se encuentra, buscar cualquier línea con "Euro" y una dirección
+    if [ -z "$eur_address" ]; then
+        eur_address=$(grep -i "Euro" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+    fi
+    
     # Buscar la línea que dice "EURx Super Token created at:" o "EURx address:"
     eurx_address=$(grep -iE "(EURx.*created at|EURx address:)" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+    
+    # Si no se encuentra, buscar cualquier línea con "EURx" y una dirección
+    if [ -z "$eurx_address" ]; then
+        eurx_address=$(grep -i "EURx" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+    fi
     
     # Si no se encuentra en el output, buscar en el broadcast folder
     if [ -z "$eur_address" ] || [ -z "$eurx_address" ]; then
