@@ -73,8 +73,13 @@ export function useContractInfo() {
           } catch {
             // Si no está disponible, usar el configurado
           }
-        } catch (err) {
+        } catch (err: any) {
           console.warn('EURx not available:', err);
+          // Si el error es sobre el fork, no lanzar error fatal, solo mostrar advertencia
+          if (err.message?.includes('Fork de mainnet')) {
+            // Mantener información básica pero mostrar que requiere fork
+            EURxInfo.address = CONTRACT_ADDRESSES.EURx;
+          }
         }
       }
 
