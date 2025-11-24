@@ -14,6 +14,7 @@ const navigation: NavItem[] = [
   { name: 'Streaming Accounts', href: '/streaming', icon: '💸' },
   { name: 'Create Stream', href: '/create', icon: '➕' },
   { name: 'Token Management', href: '/tokens', icon: '🪙' },
+  { name: 'Create EURx', href: '/create-eurx', icon: '🔧' },
   { name: 'Contract Info', href: '/contract', icon: '📄' },
   { name: 'Settings', href: '/settings', icon: '⚙️' },
 ];
