@@ -59,20 +59,61 @@ export default function CreateEURx() {
       const signerAddress = await sig.getAddress();
       console.log('Using signer address:', signerAddress);
 
+      setStatus('Verificando fork de mainnet...');
+      
+      // Verificar si el resolver existe (solo existe con fork de mainnet)
+      try {
+        const resolverCode = await prov.getCode(SUPERFLUID_ADDRESSES.resolver);
+        if (resolverCode === '0x' || resolverCode === '0x0') {
+          throw new Error(
+            'Fork de mainnet no está activo. El resolver de Superfluid no está disponible.\n\n' +
+            'Para crear EURx necesitas:\n' +
+            '1. Configurar ANVIL_FORK_URL en .env.anvil\n' +
+            '2. Reiniciar Anvil con fork\n' +
+            '3. O ejecutar: ./scripts/deploy.sh (configurará el fork automáticamente)'
+          );
+        }
+      } catch (err: any) {
+        if (err.message?.includes('Fork de mainnet')) {
+          throw err;
+        }
+        console.warn('Could not verify resolver:', err);
+      }
+
       setStatus('Creando Framework de Superfluid...');
       console.log('Creating Superfluid Framework...');
       console.log('Chain ID:', NETWORK_CONFIG.chainId);
       console.log('Resolver:', SUPERFLUID_ADDRESSES.resolver);
 
       // Crear instancia del Framework de Superfluid
-      const sf = await Framework.create({
-        chainId: NETWORK_CONFIG.chainId,
-        provider: prov,
-        resolverAddress: SUPERFLUID_ADDRESSES.resolver,
-        protocolReleaseVersion: 'v1',
-      });
-
-      console.log('Framework created successfully');
+      let sf: Framework;
+      try {
+        sf = await Framework.create({
+          chainId: NETWORK_CONFIG.chainId,
+          provider: prov,
+          resolverAddress: SUPERFLUID_ADDRESSES.resolver,
+          protocolReleaseVersion: 'v1',
+        });
+        console.log('Framework created successfully');
+      } catch (frameworkError: any) {
+        console.error('Framework creation error:', frameworkError);
+        
+        // Verificar si es un error de resolver no disponible
+        if (frameworkError.message?.includes('CALL_EXCEPTION') || 
+            frameworkError.code === 'CALL_EXCEPTION') {
+          throw new Error(
+            '❌ Fork de mainnet no está activo\n\n' +
+            'El Framework de Superfluid requiere que Anvil esté corriendo con fork de mainnet.\n\n' +
+            'Solución:\n' +
+            '1. Detén Anvil actual (si está corriendo)\n' +
+            '2. Ejecuta: ./scripts/deploy.sh\n' +
+            '3. Cuando te pregunte, configura el fork con tu API key de Alchemy\n' +
+            '4. O manualmente: export ANVIL_FORK_URL="https://eth-mainnet.g.alchemy.com/v2/YOUR_KEY"\n' +
+            '5. Luego reinicia Anvil con fork'
+          );
+        }
+        throw frameworkError;
+      }
 
       setStatus('Obteniendo SuperTokenFactory...');
       // Obtener el SuperTokenFactory
@@ -188,6 +229,20 @@ export default function CreateEURx() {
             <strong>EUR:</strong> No configurado
           </p>
         )}
+        <p className="text-sm text-gray-600 mt-1">
+          <strong>RPC:</strong> {NETWORK_CONFIG.rpcUrl}
+        </p>
+      </div>
+
+      {/* Advertencia sobre fork */}
+      <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+        <p className="text-sm text-yellow-800">
+          <strong>⚠️ Importante:</strong> Para crear EURx necesitas que Anvil esté corriendo con <strong>fork de mainnet</strong>.
+        </p>
+        <p className="text-xs text-yellow-700 mt-1">
+          Si ves errores de "CALL_EXCEPTION", significa que el fork no está activo. 
+          Ejecuta <code className="bg-yellow-100 px-1 rounded">./scripts/deploy.sh</code> para configurarlo.
+        </p>
       </div>
 
       {/* Status message */}
