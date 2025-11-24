@@ -72,9 +72,23 @@ export async function getAllFlowsFromEvents(
       throw loadError;
     }
 
-    let cfa;
+    // Acceder al CFA usando la API correcta del SDK
+    // El Framework tiene cfaV1 directamente, no a través de contracts
+    let cfaContract;
     try {
-      cfa = await sf.contracts.getConstantFlowAgreementV1();
+      // Usar la dirección del CFA directamente para crear el contrato
+      const CFA_ABI = [
+        'event FlowUpdated(address indexed token, address indexed sender, address indexed receiver, int96 flowRate, int256 totalSenderFlowRate, int256 totalReceiverFlowRate, bytes userData)',
+        'function getFlow(address token, address sender, address receiver) external view returns (int96 flowRate, uint256 deposit, uint256 owedDeposit)',
+      ];
+      
+      // Usar la dirección del CFA desde la configuración
+      const { SUPERFLUID_ADDRESSES } = await import('@/config/web3');
+      cfaContract = new ethers.Contract(
+        SUPERFLUID_ADDRESSES.cfaV1,
+        CFA_ABI,
+        provider
+      );
     } catch (cfaError: any) {
       console.warn('Error getting CFA contract:', cfaError.message);
       return [];
@@ -82,7 +96,7 @@ export async function getAllFlowsFromEvents(
 
     // Obtener eventos FlowUpdated del contrato CFA
     // Buscamos eventos donde el sender es nuestra dirección
-    const filter = cfa.contract.filters.FlowUpdated(
+    const filter = cfaContract.filters.FlowUpdated(
       CONTRACT_ADDRESSES.EURx,
       sender,
       null // receiver puede ser cualquier dirección
@@ -97,7 +111,7 @@ export async function getAllFlowsFromEvents(
     const fromBlock = currentBlock < 10000 ? 0 : Math.max(0, currentBlock - 10000);
     console.log('Streams: Searching from block:', fromBlock, 'to latest');
 
-    const events = await cfa.contract.queryFilter(filter, fromBlock, 'latest');
+    const events = await cfaContract.queryFilter(filter, fromBlock, 'latest');
     console.log('Streams: Found', events.length, 'FlowUpdated events');
 
     const streams: StreamData[] = [];

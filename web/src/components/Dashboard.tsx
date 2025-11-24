@@ -123,10 +123,35 @@ export default function Dashboard() {
         } else {
           try {
             const EURx = await getEURxSuperToken(provider);
+            
+            // Verificar que EURx se cargó correctamente
+            if (!EURx || !EURx.address) {
+              throw new Error('EURx SuperToken no se cargó correctamente');
+            }
+            
             EURxInfo.address = EURx.address;
-            EURxInfo.name = await EURx.name();
-            EURxInfo.symbol = await EURx.symbol();
-            EURxInfo.decimals = await EURx.decimals();
+            
+            // Intentar obtener información del SuperToken con manejo de errores
+            try {
+              EURxInfo.name = await EURx.name();
+            } catch (err: any) {
+              console.warn('Error getting EURx name:', err);
+              EURxInfo.name = 'Super Euro'; // Valor por defecto
+            }
+            
+            try {
+              EURxInfo.symbol = await EURx.symbol();
+            } catch (err: any) {
+              console.warn('Error getting EURx symbol:', err);
+              EURxInfo.symbol = 'EURx'; // Valor por defecto
+            }
+            
+            try {
+              EURxInfo.decimals = await EURx.decimals();
+            } catch (err: any) {
+              console.warn('Error getting EURx decimals:', err);
+              EURxInfo.decimals = 18; // Valor por defecto
+            }
 
             if (contextAccount) {
               try {
