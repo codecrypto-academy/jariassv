@@ -14,10 +14,10 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (contextProvider) {
+    if (contextProvider && contextAccount) {
       loadContractInfo();
     }
-  }, [contextProvider]);
+  }, [contextProvider, contextAccount]);
 
   const loadContractInfo = async () => {
     if (!contextProvider) {
@@ -129,11 +129,40 @@ export default function Dashboard() {
             EURxInfo.decimals = await EURx.decimals();
 
             if (contextAccount) {
-              const EURxBalance = await EURx.balanceOf({
-                account: contextAccount,
-                providerOrSigner: provider,
-              });
-              EURxInfo.balance = ethers.utils.formatEther(EURxBalance);
+              try {
+                // Intentar obtener balance usando balanceOf
+                const EURxBalance = await EURx.balanceOf({
+                  account: contextAccount,
+                  providerOrSigner: provider,
+                });
+                EURxInfo.balance = ethers.utils.formatEther(EURxBalance);
+                console.log('Dashboard: EURx balance (balanceOf):', EURxInfo.balance);
+              } catch (balanceError: any) {
+                console.warn('Error getting EURx balance with balanceOf, trying realtimeBalanceOf:', balanceError);
+                // Si falla, intentar con realtimeBalanceOf
+                try {
+                  const realtimeBalance = await EURx.realtimeBalanceOf({
+                    account: contextAccount,
+                    providerOrSigner: provider,
+                    timestamp: Date.now(),
+                  });
+                  EURxInfo.balance = ethers.utils.formatEther(realtimeBalance.availableBalance);
+                  console.log('Dashboard: EURx balance (realtimeBalanceOf):', EURxInfo.balance);
+                } catch (realtimeError: any) {
+                  console.warn('Error getting EURx balance with realtimeBalanceOf:', realtimeError);
+                  // Si ambos fallan, intentar con el contrato ERC20 directamente
+                  try {
+                    const ERC20_ABI = ['function balanceOf(address) view returns (uint256)'];
+                    const eurxContract = new ethers.Contract(EURx.address, ERC20_ABI, provider);
+                    const balance = await eurxContract.balanceOf(contextAccount);
+                    EURxInfo.balance = ethers.utils.formatEther(balance);
+                    console.log('Dashboard: EURx balance (direct contract call):', EURxInfo.balance);
+                  } catch (directError: any) {
+                    console.error('Error getting EURx balance with direct contract call:', directError);
+                    EURxInfo.balance = '0';
+                  }
+                }
+              }
             }
           } catch (err: any) {
             console.warn('EURx not available:', err);

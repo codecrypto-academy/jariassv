@@ -88,26 +88,39 @@ export async function getAllFlowsFromEvents(
       null // receiver puede ser cualquier dirección
     );
 
-    // Obtener eventos desde el bloque de deployment del contrato o desde hace 1000 bloques
+    // En Anvil local, buscar desde el bloque 0 para asegurar que capturamos todos los eventos
     const currentBlock = await provider.getBlockNumber();
-    const fromBlock = Math.max(0, currentBlock - 10000); // Últimos 10000 bloques
+    console.log('Streams: Current block:', currentBlock);
+    console.log('Streams: Searching for flows from sender:', sender);
+    
+    // Buscar desde el bloque 0 en desarrollo local, o desde hace 10000 bloques en producción
+    const fromBlock = currentBlock < 10000 ? 0 : Math.max(0, currentBlock - 10000);
+    console.log('Streams: Searching from block:', fromBlock, 'to latest');
 
     const events = await cfa.contract.queryFilter(filter, fromBlock, 'latest');
+    console.log('Streams: Found', events.length, 'FlowUpdated events');
 
     const streams: StreamData[] = [];
 
     // Procesar eventos para obtener información de cada stream
     for (const event of events) {
-      if (!event.args) continue;
+      if (!event.args) {
+        console.log('Streams: Event without args, skipping');
+        continue;
+      }
 
       const receiver = event.args.receiver;
-      const flowRate = event.args.flowRate.toString();
+      const flowRate = event.args.flowRate?.toString() || '0';
+      
+      console.log('Streams: Processing event - receiver:', receiver, 'flowRate:', flowRate);
 
       // Solo incluir streams activos (flowRate > 0)
-      if (flowRate !== '0') {
+      if (flowRate !== '0' && flowRate !== '') {
         try {
           // Obtener balance en tiempo real del receptor
           const balance = await getRealtimeBalance(provider, receiver);
+          
+          console.log('Streams: Adding stream - receiver:', receiver, 'flowRate:', flowRate, 'balance:', balance.availableBalance);
           
           streams.push({
             receiver,
@@ -119,6 +132,7 @@ export async function getAllFlowsFromEvents(
         } catch (err) {
           console.warn(`Error getting balance for ${receiver}:`, err);
           // Incluir el stream de todas formas
+          console.log('Streams: Adding stream without balance - receiver:', receiver, 'flowRate:', flowRate);
           streams.push({
             receiver,
             flowRate,
@@ -127,16 +141,20 @@ export async function getAllFlowsFromEvents(
             status: 'active',
           });
         }
+      } else {
+        console.log('Streams: Skipping event with flowRate 0 or empty');
       }
     }
+    
+    console.log('Streams: Total streams found before deduplication:', streams.length);
 
-    // Eliminar duplicados (mismo receiver)
+    // Eliminar duplicados (mismo receiver) y mantener solo el más reciente
     const uniqueStreams = streams.reduce((acc, stream) => {
       const existing = acc.find((s) => s.receiver.toLowerCase() === stream.receiver.toLowerCase());
       if (!existing) {
         acc.push(stream);
       } else {
-        // Si existe, mantener el más reciente
+        // Si existe, mantener el más reciente (mayor block number)
         if (stream.startTime > existing.startTime) {
           const index = acc.indexOf(existing);
           acc[index] = stream;
@@ -144,6 +162,11 @@ export async function getAllFlowsFromEvents(
       }
       return acc;
     }, [] as StreamData[]);
+
+    console.log('Streams: Unique streams after deduplication:', uniqueStreams.length);
+    uniqueStreams.forEach((stream, idx) => {
+      console.log(`Streams: [${idx}] receiver: ${stream.receiver}, flowRate: ${stream.flowRate}, balance: ${stream.balance}`);
+    });
 
     return uniqueStreams;
   } catch (error) {
