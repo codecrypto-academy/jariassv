@@ -155,14 +155,73 @@ create_eurx() {
     
     log_info "Creando Super Token EURx..." >&2
     
+    # Intentar usar cast directamente (más confiable)
+    if command -v cast &> /dev/null; then
+        log_info "Intentando crear EURx usando cast..." >&2
+        
+        # La función createERC20Wrapper puede tener diferentes firmas
+        # Intentamos con la firma más común
+        TEMP_OUTPUT=$(mktemp)
+        
+        # Primero, obtener el address del SuperTokenFactory
+        SUPER_TOKEN_FACTORY="0x0422689cc4087b6B7280e0a7e7F655200ec86Ae1"
+        
+        # Intentar crear el wrapper
+        # Nota: La función puede requerir parámetros adicionales como upgradability
+        cast send "$SUPER_TOKEN_FACTORY" \
+            "createERC20Wrapper(address,uint8,string,string,uint8)" \
+            "$eur_address" \
+            18 \
+            "Super Euro" \
+            "EURx" \
+            1 \
+            --rpc-url "http://127.0.0.1:$ANVIL_PORT" \
+            --private-key "$PRIVATE_KEY" > "$TEMP_OUTPUT" 2>&1 || {
+            
+            # Si falla, intentar sin el parámetro upgradability
+            log_info "Intentando con firma alternativa..." >&2
+            cast send "$SUPER_TOKEN_FACTORY" \
+                "createERC20Wrapper(address,uint8,string,string)" \
+                "$eur_address" \
+                18 \
+                "Super Euro" \
+                "EURx" \
+                --rpc-url "http://127.0.0.1:$ANVIL_PORT" \
+                --private-key "$PRIVATE_KEY" > "$TEMP_OUTPUT" 2>&1 || {
+                log_warning "No se pudo crear EURx usando cast. Intentando con forge script..." >&2
+                rm -f "$TEMP_OUTPUT"
+                create_eurx_with_forge "$eur_address"
+                return
+            }
+        }
+        
+        # Buscar la dirección del EURx en los eventos o logs
+        # El EURx se crea y su dirección puede estar en los logs de la transacción
+        EURX_ADDRESS=$(grep -oE '0x[a-fA-F0-9]{40}' "$TEMP_OUTPUT" 2>/dev/null | tail -n 1 || echo "")
+        rm -f "$TEMP_OUTPUT"
+        
+        if [ -n "$EURX_ADDRESS" ] && [ "$EURX_ADDRESS" != "$eur_address" ]; then
+            log_success "EURx Super Token creado en: $EURX_ADDRESS" >&2
+            printf "%s\n" "$EURX_ADDRESS"
+        else
+            log_warning "No se pudo extraer la dirección de EURx de cast. Intentando con forge..." >&2
+            create_eurx_with_forge "$eur_address"
+        fi
+    else
+        log_warning "cast no está disponible. Intentando con forge script..." >&2
+        create_eurx_with_forge "$eur_address"
+    fi
+}
+
+# Función alternativa usando forge script
+create_eurx_with_forge() {
+    local eur_address=$1
+    
     cd "$SC_DIR"
     
     # Exportar EUR_ADDRESS para el script
     export EUR_ADDRESS="$eur_address"
     export PRIVATE_KEY
-    
-    # Intentar crear el EURx usando el script
-    log_info "Ejecutando script para crear EURx..." >&2
     
     # Guardar output en archivo temporal
     TEMP_OUTPUT=$(mktemp)
@@ -173,7 +232,12 @@ create_eurx() {
         --private-key $PRIVATE_KEY \
         --broadcast \
         -vvv > "$TEMP_OUTPUT" 2>&1 || {
-        log_warning "No se pudo crear EURx automáticamente. Puedes crearlo manualmente desde el frontend." >&2
+        log_warning "No se pudo crear EURx automáticamente." >&2
+        log_info "Puedes crearlo manualmente desde el frontend o usando:" >&2
+        log_info "  cast send 0x0422689cc4087b6B7280e0a7e7F655200ec86Ae1 \\" >&2
+        log_info "    \"createERC20Wrapper(address,uint8,string,string,uint8)\" \\" >&2
+        log_info "    $eur_address 18 \"Super Euro\" \"EURx\" 1 \\" >&2
+        log_info "    --rpc-url http://127.0.0.1:$ANVIL_PORT --private-key \$PRIVATE_KEY" >&2
         rm -f "$TEMP_OUTPUT"
         echo ""
         return
@@ -193,11 +257,12 @@ create_eurx() {
     # Limpiar archivo temporal
     rm -f "$TEMP_OUTPUT"
     
-    if [ -n "$EURX_ADDRESS" ]; then
+    if [ -n "$EURX_ADDRESS" ] && [ "$EURX_ADDRESS" != "$eur_address" ]; then
         log_success "EURx Super Token creado en: $EURX_ADDRESS" >&2
         printf "%s\n" "$EURX_ADDRESS"
     else
-        log_warning "No se pudo extraer la dirección de EURx. Puedes crearlo manualmente desde el frontend." >&2
+        log_warning "No se pudo crear EURx automáticamente." >&2
+        log_info "Puedes crearlo manualmente desde el frontend." >&2
         echo ""
     fi
 }
