@@ -281,10 +281,32 @@ create_eurx() {
         }
         
         # Verificar que el contrato EUR existe y tiene código
+        # Esperar un poco para asegurar que el contrato esté confirmado
         log_info "Verificando contrato EUR..." >&2
-        EUR_CODE=$(cast code "$eur_address" --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null || echo "")
-        if [ -z "$EUR_CODE" ] || [ "$EUR_CODE" = "0x" ]; then
+        sleep 2
+        
+        # Intentar verificar el código del contrato con varios intentos
+        local max_attempts=5
+        local attempt=0
+        EUR_CODE=""
+        
+        while [ $attempt -lt $max_attempts ]; do
+            EUR_CODE=$(cast code "$eur_address" --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null || echo "")
+            if [ -n "$EUR_CODE" ] && [ "$EUR_CODE" != "0x" ] && [ "$EUR_CODE" != "0x0" ]; then
+                log_success "Contrato EUR verificado en $eur_address" >&2
+                break
+            fi
+            attempt=$((attempt + 1))
+            if [ $attempt -lt $max_attempts ]; then
+                log_info "Esperando confirmación del contrato... (intento $attempt/$max_attempts)" >&2
+                sleep 1
+            fi
+        done
+        
+        if [ -z "$EUR_CODE" ] || [ "$EUR_CODE" = "0x" ] || [ "$EUR_CODE" = "0x0" ]; then
             log_error "El contrato EUR no existe o no tiene código en $eur_address" >&2
+            log_error "Esto puede deberse a que el contrato aún no se ha confirmado." >&2
+            log_info "El EURx debe crearse desde el frontend después de que el contrato esté confirmado." >&2
             rm -f "$TEMP_OUTPUT"
             echo ""
             return
