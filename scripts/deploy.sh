@@ -19,16 +19,12 @@ NC='\033[0m' # No Color
 # Configuración
 ANVIL_PORT=8545
 ANVIL_CHAIN_ID=31337
-# Para usar fork de mainnet, configura la variable de entorno:
-# export ANVIL_FORK_URL="https://eth-mainnet.g.alchemy.com/v2/YOUR_KEY"
-# O usa otro proveedor RPC como Infura:
-# export ANVIL_FORK_URL="https://mainnet.infura.io/v3/YOUR_KEY"
-ANVIL_FORK_URL="${ANVIL_FORK_URL:-}"
 PRIVATE_KEY="${PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80}"
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SC_DIR="$PROJECT_ROOT/sc"
 WEB_DIR="$PROJECT_ROOT/web"
 ENV_FILE="$WEB_DIR/.env.local"
+ENV_CONFIG_FILE="$PROJECT_ROOT/.env.anvil"
 
 # Funciones de utilidad
 log_info() {
@@ -47,6 +43,86 @@ log_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
 
+# Función para cargar configuración de fork
+load_fork_config() {
+    # Intentar cargar desde archivo .env.anvil si existe
+    if [ -f "$ENV_CONFIG_FILE" ]; then
+        source "$ENV_CONFIG_FILE"
+        if [ -n "$ANVIL_FORK_URL" ]; then
+            log_info "Configuración de fork cargada desde .env.anvil"
+            return 0
+        fi
+    fi
+
+    # Si no está en el archivo, verificar variable de entorno
+    if [ -n "$ANVIL_FORK_URL" ]; then
+        log_info "Usando ANVIL_FORK_URL de variable de entorno"
+        return 0
+    fi
+
+    # Si no está configurada, preguntar al usuario
+    log_warning "ANVIL_FORK_URL no está configurada"
+    echo ""
+    log_info "Para usar fork de mainnet, necesitas una API key de un proveedor RPC:"
+    echo "  1. Alchemy: https://www.alchemy.com/"
+    echo "  2. Infura: https://www.infura.io/"
+    echo "  3. QuickNode: https://www.quicknode.com/"
+    echo ""
+    read -p "¿Deseas configurar el fork ahora? (s/n): " -n 1 -r
+    echo ""
+    
+    if [[ $REPLY =~ ^[Ss]$ ]]; then
+        echo ""
+        log_info "Opciones:"
+        echo "  1. Alchemy (recomendado)"
+        echo "  2. Infura"
+        echo "  3. Otra URL personalizada"
+        echo "  4. Saltar (usar Anvil sin fork)"
+        read -p "Selecciona una opción (1-4): " -n 1 -r
+        echo ""
+        
+        case $REPLY in
+            1)
+                read -p "Ingresa tu Alchemy API Key: " ALCHEMY_KEY
+                if [ -n "$ALCHEMY_KEY" ]; then
+                    ANVIL_FORK_URL="https://eth-mainnet.g.alchemy.com/v2/$ALCHEMY_KEY"
+                fi
+                ;;
+            2)
+                read -p "Ingresa tu Infura Project ID: " INFURA_ID
+                if [ -n "$INFURA_ID" ]; then
+                    ANVIL_FORK_URL="https://mainnet.infura.io/v3/$INFURA_ID"
+                fi
+                ;;
+            3)
+                read -p "Ingresa la URL completa del RPC: " CUSTOM_URL
+                if [ -n "$CUSTOM_URL" ]; then
+                    ANVIL_FORK_URL="$CUSTOM_URL"
+                fi
+                ;;
+            4)
+                log_info "Continuando sin fork de mainnet"
+                ANVIL_FORK_URL=""
+                ;;
+            *)
+                log_warning "Opción inválida, continuando sin fork"
+                ANVIL_FORK_URL=""
+                ;;
+        esac
+
+        # Guardar configuración en archivo .env.anvil
+        if [ -n "$ANVIL_FORK_URL" ]; then
+            printf "ANVIL_FORK_URL=%s\n" "$ANVIL_FORK_URL" > "$ENV_CONFIG_FILE"
+            log_success "Configuración guardada en .env.anvil"
+        else
+            printf "# ANVIL_FORK_URL=\n# Para usar fork de mainnet, descomenta y configura la URL\n" > "$ENV_CONFIG_FILE"
+        fi
+    else
+        log_info "Continuando sin fork de mainnet (modo local)"
+        ANVIL_FORK_URL=""
+    fi
+}
+
 # Función para verificar si Anvil está corriendo
 check_anvil() {
     if lsof -Pi :$ANVIL_PORT -sTCP:LISTEN -t >/dev/null 2>&1 ; then
@@ -62,6 +138,9 @@ check_anvil() {
 start_anvil() {
     log_info "Iniciando Anvil..."
     
+    # Cargar configuración de fork
+    load_fork_config
+    
     # Matar cualquier proceso de Anvil existente
     pkill -f "anvil.*$ANVIL_PORT" 2>/dev/null || true
     sleep 2
@@ -69,11 +148,11 @@ start_anvil() {
     # Iniciar Anvil en background
     if [ -n "$ANVIL_FORK_URL" ]; then
         log_info "Iniciando Anvil con fork de mainnet..."
-        log_info "Fork URL: $ANVIL_FORK_URL"
+        log_info "Fork URL: ${ANVIL_FORK_URL%%/*}...${ANVIL_FORK_URL##*/}" # Mostrar solo inicio y fin por seguridad
         anvil --chain-id $ANVIL_CHAIN_ID --fork-url "$ANVIL_FORK_URL" > /tmp/anvil.log 2>&1 &
     else
-        log_warning "ANVIL_FORK_URL no configurado, iniciando Anvil sin fork (modo local)"
-        log_warning "Para usar fork de mainnet, configura: export ANVIL_FORK_URL='https://eth-mainnet.g.alchemy.com/v2/YOUR_KEY'"
+        log_warning "Iniciando Anvil sin fork (modo local)"
+        log_warning "Los contratos de Superfluid no estarán disponibles en modo local"
         anvil --chain-id $ANVIL_CHAIN_ID > /tmp/anvil.log 2>&1 &
     fi
     
@@ -334,7 +413,7 @@ update_web3_config() {
     local eur_address=$1
     local web3_config="$WEB_DIR/src/config/web3.ts"
     
-    log_info "Actualizando web3.ts con la dirección del contrato..."
+    log_info "Actualizando web3.ts con la dirección del contrato..." >&2
     
     if [ -f "$web3_config" ]; then
         # Actualizar la dirección EUR en el archivo usando un método más robusto
@@ -347,12 +426,12 @@ update_web3_config() {
                 sed -i.bak "s@EUR: process.env.NEXT_PUBLIC_EUR_ADDRESS || '[^']*'@EUR: process.env.NEXT_PUBLIC_EUR_ADDRESS || '$eur_address'@" "$web3_config" 2>/dev/null
                 rm -f "$web3_config.bak" 2>/dev/null || true
             fi
-            log_success "web3.ts actualizado"
+            log_success "web3.ts actualizado" >&2
         else
-            log_warning "No se encontró la línea EUR en web3.ts, usando solo variables de entorno"
+            log_warning "No se encontró la línea EUR en web3.ts, usando solo variables de entorno" >&2
         fi
     else
-        log_warning "No se encontró web3.ts, se usará la variable de entorno"
+        log_warning "No se encontró web3.ts, se usará la variable de entorno" >&2
     fi
 }
 
@@ -433,10 +512,15 @@ main() {
         echo "   • Contrato EURx: No creado (crear manualmente desde el frontend)"
     fi
     echo "   • Anvil: http://127.0.0.1:$ANVIL_PORT"
+    if [ -n "$ANVIL_FORK_URL" ]; then
+        echo "   • Fork de mainnet: Activado"
+    else
+        echo "   • Fork de mainnet: Desactivado (modo local)"
+    fi
     echo "   • Variables de entorno: $ENV_FILE"
     echo ""
     
-    # 6. Iniciar web si se solicita
+    # 7. Iniciar web si se solicita
     if [[ "$1" == "--start-web" ]] || [[ "$1" == "-w" ]]; then
         echo ""
         start_web
@@ -451,4 +535,3 @@ main() {
 
 # Ejecutar función principal
 main "$@"
-
