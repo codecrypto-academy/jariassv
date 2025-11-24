@@ -213,36 +213,49 @@ deploy_all_contracts() {
     done || true
     
     # Extraer las direcciones de los contratos
-    # Primero buscar en el broadcast folder (más confiable)
-    BROADCAST_FILE=$(find "$SC_DIR/broadcast" -name "run-latest.json" 2>/dev/null | head -n 1)
+    # Primero buscar en el output del script (más confiable para distinguir EUR de EURx)
     local eur_address=""
     local eurx_address=""
     
-    if [ -n "$BROADCAST_FILE" ]; then
-        log_info "Buscando direcciones en broadcast file: $BROADCAST_FILE" >&2
-        # Buscar todas las direcciones de contratos desplegados
-        local all_addresses=($(grep -oE '"contractAddress"[[:space:]]*:[[:space:]]*"0x[a-fA-F0-9]{40}"' "$BROADCAST_FILE" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' || echo ""))
-        
-        # La primera dirección debería ser EUR, la segunda EURx (si se creó)
-        if [ ${#all_addresses[@]} -ge 1 ]; then
-            eur_address="${all_addresses[0]}"
-        fi
-        if [ ${#all_addresses[@]} -ge 2 ]; then
-            eurx_address="${all_addresses[1]}"
+    log_info "Buscando direcciones en output del script..." >&2
+    # Buscar la línea que dice "Euro token deployed at:" o "Euro (EUR) address:"
+    eur_address=$(grep -iE "(Euro token deployed at|Euro \(EUR\) address:)" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+    
+    # Buscar la línea que dice "EURx Super Token created at:" o "EURx address:"
+    eurx_address=$(grep -iE "(EURx.*created at|EURx address:)" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+    
+    # Si no se encuentra en el output, buscar en el broadcast folder
+    if [ -z "$eur_address" ] || [ -z "$eurx_address" ]; then
+        BROADCAST_FILE=$(find "$SC_DIR/broadcast" -name "run-latest.json" 2>/dev/null | head -n 1)
+        if [ -n "$BROADCAST_FILE" ]; then
+            log_info "Buscando direcciones en broadcast file: $BROADCAST_FILE" >&2
+            # Buscar todas las direcciones de contratos desplegados
+            local all_addresses=($(grep -oE '"contractAddress"[[:space:]]*:[[:space:]]*"0x[a-fA-F0-9]{40}"' "$BROADCAST_FILE" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' || echo ""))
+            
+            # Si no tenemos EUR, tomar la primera dirección
+            if [ -z "$eur_address" ] && [ ${#all_addresses[@]} -ge 1 ]; then
+                eur_address="${all_addresses[0]}"
+                log_info "EUR encontrado en broadcast: $eur_address" >&2
+            fi
+            
+            # Si no tenemos EURx, buscar una dirección diferente a EUR
+            if [ -z "$eurx_address" ] && [ ${#all_addresses[@]} -ge 2 ]; then
+                # Buscar la primera dirección que sea diferente a EUR
+                for addr in "${all_addresses[@]}"; do
+                    if [ "$addr" != "$eur_address" ] && [ -n "$addr" ]; then
+                        eurx_address="$addr"
+                        log_info "EURx encontrado en broadcast: $eurx_address" >&2
+                        break
+                    fi
+                done
+            fi
         fi
     fi
     
-    # Si no se encuentra en el broadcast file, buscar en el output
-    if [ -z "$eur_address" ]; then
-        log_info "Buscando direcciones en output del script..." >&2
-        # Buscar la línea que dice "Euro token deployed at:"
-        eur_address=$(grep -i "Euro token deployed at:" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
-    fi
-    
-    if [ -z "$eurx_address" ]; then
-        # Buscar la línea que dice "EURx Super Token created at:" o "EURx address:"
-        eurx_address=$(grep -iE "(EURx.*created at|EURx address:)" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
-    fi
+    # Log de las direcciones encontradas
+    log_info "Direcciones extraídas:" >&2
+    log_info "  EUR: ${eur_address:-'(no encontrado)'}" >&2
+    log_info "  EURx: ${eurx_address:-'(no encontrado)'}" >&2
     
     # Limpiar archivo temporal
     rm -f "$TEMP_OUTPUT"
@@ -353,9 +366,17 @@ update_env_file() {
         clean_eurx_address=$(echo "$eurx_address" | sed 's/\x1b\[[0-9;]*m//g' | tr -d '[:space:]' | grep -oE '^0x[a-fA-F0-9]{40}$' || echo "")
     fi
     
-    if [ -n "$clean_eurx_address" ] && [ "$clean_eurx_address" != "$eur_address" ]; then
-        printf "NEXT_PUBLIC_EURX_ADDRESS=%s\n" "$clean_eurx_address" >> "$temp_file"
+    # Escribir EURx si está disponible y es diferente de EUR
+    if [ -n "$clean_eurx_address" ]; then
+        if [ "$clean_eurx_address" = "$eur_address" ]; then
+            log_warning "EURx tiene la misma dirección que EUR, esto no debería pasar. No se guardará EURx." >&2
+            printf "NEXT_PUBLIC_EURX_ADDRESS=\n" >> "$temp_file"
+        else
+            printf "NEXT_PUBLIC_EURX_ADDRESS=%s\n" "$clean_eurx_address" >> "$temp_file"
+            log_info "EURx guardado: $clean_eurx_address" >&2
+        fi
     else
+        log_info "EURx no disponible, dejando vacío" >&2
         printf "NEXT_PUBLIC_EURX_ADDRESS=\n" >> "$temp_file"
     fi
     
