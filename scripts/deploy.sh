@@ -208,27 +208,49 @@ deploy_contract() {
     TEMP_OUTPUT=$(mktemp)
     
     # Ejecutar deployment y guardar output (redirigir stderr también)
-    forge script script/DeployEuro.s.sol:DeployEuroScript \
+    log_info "Ejecutando: forge script script/DeployEuro.s.sol:DeployEuroScript --rpc-url http://127.0.0.1:$ANVIL_PORT --broadcast" >&2
+    
+    if ! forge script script/DeployEuro.s.sol:DeployEuroScript \
         --rpc-url http://127.0.0.1:$ANVIL_PORT \
         --private-key $PRIVATE_KEY \
         --broadcast \
-        -vvv > "$TEMP_OUTPUT" 2>&1
+        -vvv > "$TEMP_OUTPUT" 2>&1; then
+        log_error "El deployment falló. Revisando output..." >&2
+        cat "$TEMP_OUTPUT" >&2
+        rm -f "$TEMP_OUTPUT"
+        exit 1
+    fi
     
     # Mostrar output relevante (sin todo el verbose) - redirigir a stderr para que no se mezcle
     log_info "Resultado del deployment:" >&2
-    grep -E "(Euro token deployed|Deployer|Total supply)" "$TEMP_OUTPUT" 2>/dev/null | while IFS= read -r line; do
+    grep -E "(Euro token deployed|Deployer|Total supply|deployed at)" "$TEMP_OUTPUT" 2>/dev/null | while IFS= read -r line; do
         printf "   %s\n" "$line" >&2
     done || true
     
     # Extraer la dirección del contrato del output
-    # Buscar en el log de broadcast
-    EUR_ADDRESS=$(grep -oE '0x[a-fA-F0-9]{40}' "$TEMP_OUTPUT" 2>/dev/null | tail -n 1 || echo "")
+    # Primero buscar en el broadcast folder (más confiable)
+    BROADCAST_FILE=$(find "$SC_DIR/broadcast" -name "run-latest.json" 2>/dev/null | head -n 1)
+    if [ -n "$BROADCAST_FILE" ]; then
+        log_info "Buscando dirección en broadcast file: $BROADCAST_FILE" >&2
+        # Buscar todas las direcciones de contratos desplegados
+        EUR_ADDRESS=$(grep -oE '"contractAddress"[[:space:]]*:[[:space:]]*"0x[a-fA-F0-9]{40}"' "$BROADCAST_FILE" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+        
+        # Si hay múltiples contratos, buscar el que corresponde a Euro
+        if [ -z "$EUR_ADDRESS" ]; then
+            # Buscar por el nombre del contrato en el JSON
+            EUR_ADDRESS=$(grep -A 5 -B 5 "DeployEuroScript" "$BROADCAST_FILE" 2>/dev/null | grep -oE '"contractAddress"[[:space:]]*:[[:space:]]*"0x[a-fA-F0-9]{40}"' | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+        fi
+    fi
     
-    # Si no se encuentra, buscar en el broadcast folder
+    # Si no se encuentra en el broadcast file, buscar en el output
     if [ -z "$EUR_ADDRESS" ]; then
-        BROADCAST_FILE=$(find "$SC_DIR/broadcast" -name "run-latest.json" 2>/dev/null | head -n 1)
-        if [ -n "$BROADCAST_FILE" ]; then
-            EUR_ADDRESS=$(grep -oE '"contractAddress"[[:space:]]*:[[:space:]]*"0x[a-fA-F0-9]{40}"' "$BROADCAST_FILE" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+        log_info "Buscando dirección en output del script..." >&2
+        # Buscar la línea que dice "Euro token deployed at:"
+        EUR_ADDRESS=$(grep -i "Euro token deployed at:" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | head -n 1 || echo "")
+        
+        # Si aún no se encuentra, buscar cualquier dirección después de "deployed"
+        if [ -z "$EUR_ADDRESS" ]; then
+            EUR_ADDRESS=$(grep -i "deployed" "$TEMP_OUTPUT" 2>/dev/null | grep -oE '0x[a-fA-F0-9]{40}' | tail -n 1 || echo "")
         fi
     fi
     
@@ -238,10 +260,36 @@ deploy_contract() {
     if [ -z "$EUR_ADDRESS" ]; then
         log_error "No se pudo extraer la dirección del contrato EUR" >&2
         log_error "Revisa el output del deployment arriba" >&2
+        log_error "Verifica que el script DeployEuro.s.sol se ejecutó correctamente" >&2
         exit 1
     fi
     
-    log_success "Contrato EUR desplegado en: $EUR_ADDRESS" >&2
+    # Verificar que el contrato realmente existe antes de continuar
+    log_info "Verificando que el contrato existe en $EUR_ADDRESS..." >&2
+    sleep 2  # Esperar a que se confirme
+    
+    local max_attempts=10
+    local attempt=0
+    local contract_verified=false
+    
+    while [ $attempt -lt $max_attempts ]; do
+        CONTRACT_CODE=$(cast code "$EUR_ADDRESS" --rpc-url "http://127.0.0.1:$ANVIL_PORT" 2>/dev/null || echo "")
+        if [ -n "$CONTRACT_CODE" ] && [ "$CONTRACT_CODE" != "0x" ] && [ "$CONTRACT_CODE" != "0x0" ]; then
+            contract_verified=true
+            break
+        fi
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    
+    if [ "$contract_verified" = false ]; then
+        log_error "El contrato EUR no se confirmó después de $max_attempts intentos" >&2
+        log_error "Dirección esperada: $EUR_ADDRESS" >&2
+        log_error "Verifica que Anvil esté corriendo y que el deployment se completó" >&2
+        exit 1
+    fi
+    
+    log_success "Contrato EUR desplegado y verificado en: $EUR_ADDRESS" >&2
     # SOLO imprimir la dirección a stdout (sin ningún log)
     printf "%s\n" "$EUR_ADDRESS"
 }
