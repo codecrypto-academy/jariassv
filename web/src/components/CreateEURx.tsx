@@ -116,9 +116,30 @@ export default function CreateEURx() {
         throw frameworkError;
       }
 
-      setStatus('Obteniendo SuperTokenFactory...');
+      setStatus('Obteniendo SuperTokenFactory desde el Host...');
       
-      // Crear instancia del contrato SuperTokenFactory directamente con ethers
+      // Obtener el SuperTokenFactory desde el Host (forma recomendada)
+      // El Host tiene un método getSuperTokenFactory() que devuelve la dirección del factory
+      const HOST_ABI = [
+        'function getSuperTokenFactory() external view returns (address)',
+      ];
+      
+      const host = new ethers.Contract(
+        SUPERFLUID_ADDRESSES.host,
+        HOST_ABI,
+        prov
+      );
+      
+      let factoryAddress: string;
+      try {
+        factoryAddress = await host.getSuperTokenFactory();
+        console.log('Factory address from Host:', factoryAddress);
+      } catch (err) {
+        console.warn('Could not get factory from Host, using configured address:', err);
+        factoryAddress = SUPERFLUID_ADDRESSES.superTokenFactory;
+      }
+      
+      // Crear instancia del contrato SuperTokenFactory
       // ABI del SuperTokenFactory - upgradability es un uint8 (0=None, 1=Semi, 2=Full)
       const SUPER_TOKEN_FACTORY_ABI = [
         'function createERC20Wrapper(address underlyingToken, uint8 underlyingDecimals, uint8 upgradability, string calldata name, string calldata symbol) external returns (address superToken)',
@@ -128,13 +149,12 @@ export default function CreateEURx() {
       ];
       
       const factory = new ethers.Contract(
-        SUPERFLUID_ADDRESSES.superTokenFactory,
+        factoryAddress,
         SUPER_TOKEN_FACTORY_ABI,
         sig
       );
       
-      console.log('Factory address:', factory.address);
-      console.log('Factory contract methods:', Object.keys(factory.functions));
+      console.log('Using Factory address:', factory.address);
 
       setStatus('Creando Super Token EURx...');
       console.log('Creating EURx with params:', {
@@ -154,7 +174,7 @@ export default function CreateEURx() {
           sig
         );
         const approveTx = await EUR.approve(
-          SUPERFLUID_ADDRESSES.superTokenFactory,
+          factoryAddress,
           ethers.constants.MaxUint256
         );
         await approveTx.wait();
@@ -301,7 +321,7 @@ export default function CreateEURx() {
             'function getSuperToken(address underlyingToken) external view returns (address)',
           ];
           const factoryView = new ethers.Contract(
-            SUPERFLUID_ADDRESSES.superTokenFactory,
+            factoryAddress,
             GET_SUPER_TOKEN_ABI,
             prov
           );
