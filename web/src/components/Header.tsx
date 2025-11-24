@@ -60,7 +60,9 @@ export default function Header() {
       </div>
 
       <div className="flex items-center space-x-4">
-        {isConnected && account ? (
+        {loading ? (
+          <div className="px-4 py-2 text-gray-600">Connecting...</div>
+        ) : isConnected && account ? (
           <>
             <div className="flex items-center space-x-2 px-4 py-2 bg-gray-100 rounded-lg">
               <span className="text-sm text-gray-600">Balance:</span>
@@ -77,10 +79,11 @@ export default function Header() {
           </>
         ) : (
           <button
-            onClick={connectWallet}
-            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+            onClick={handleConnect}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={loading}
           >
-            Connect Wallet
+            {loading ? 'Connecting...' : 'Connect Wallet'}
           </button>
         )}
       </div>
