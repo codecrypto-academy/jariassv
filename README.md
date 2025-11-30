@@ -220,6 +220,7 @@ Abre `test.html` en tu navegador para probar todas las funcionalidades:
 - [04. Plan de Trabajo](./docs/04-PLAN_DE_TRABAJO.md) - Plan detallado de desarrollo
 - [05. Especificaciones Técnicas](./docs/05-TAREA_PARA_ESTUDIANTE.md) - Documentación completa del proyecto
 - [06. Cambios Foundry](./docs/06-CAMBIOS_FOUNDRY.md) - Historial de migración a Foundry
+- [🎥 Video Demo](./docs/Demo-Wallet.mp4) - Demostración en video de la wallet
 
 ## 🔧 Estructura del Proyecto
 
